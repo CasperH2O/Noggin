@@ -33,9 +33,13 @@ function stretch(dir, item) {
     const endLine = last.filter(e => e.kind === 'session_end').pop();
     let end = time(endLine || last[last.length - 1]);
     if (!isFinite(end) || end < start) end = start;
-    return {start: start, end: end, turns: endLine ? Number(endLine.turns) || 0 : 0, reason: endLine && endLine.reason ? String(endLine.reason) : '',
+    const row = {start: start, end: end, turns: endLine ? Number(endLine.turns) || 0 : 0, reason: endLine && endLine.reason ? String(endLine.reason) : '',
         resumed: !!(startup && startup.resumed),
         lines: lineCounts(endLine)};
+    // A conversation that filled its log goes on in the next one (D214).
+    if (startup && startup.continued) row.continued = true;
+    if (last.some(e => e.kind === 'log_next')) row.goesOn = true;
+    return row;
 }
 
 // A finished log never changes, so a row is read again only when its log's size does (D148).
@@ -85,7 +89,7 @@ function report(rows, now, local) {
         // day and time in Jibo's zone, like the charts, whatever zone the browser is in.
         recent: rows.slice(-RECENT).reverse().map(r => {
             const t = local(r.start);
-            return {start: r.start, day: key(t), time: pad(t.hour || 0) + ':' + pad(t.minute || 0), ms: r.end - r.start, turns: r.turns, reason: r.reason, resumed: r.resumed,
+            return {start: r.start, day: key(t), time: pad(t.hour || 0) + ':' + pad(t.minute || 0), ms: r.end - r.start, turns: r.turns, reason: r.reason, resumed: r.resumed, continued: r.continued, goesOn: r.goesOn,
                 lines: r.lines || {nl: 0, en: 0}};
         })
     };

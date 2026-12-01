@@ -39,6 +39,20 @@ test('scan: start, length, turns, reason and resumed come from each log; oldest 
     assert.equal(rows[2].resumed, true);
 });
 
+test('scan: a log that fills up goes on in the next (D214): the first goesOn, the next continued', () => {
+    const d = dir(), start = at(0, 9);
+    const line = (t, e) => JSON.stringify(Object.assign({t: new Date(t).toISOString()}, e)) + '\n';
+    const stamp = ms => { const s = new Date(ms); return s.getFullYear() + two(s.getMonth() + 1) + two(s.getDate()) + '-' + two(s.getHours()) + two(s.getMinutes()) + two(s.getSeconds()); };
+    const first = 'conversation-' + stamp(start) + '.jsonl', second = 'conversation-' + stamp(start + 20 * MIN) + '.jsonl';
+    fs.mkdirSync(path.join(d, 'logs'), {recursive: true});
+    fs.writeFileSync(path.join(d, 'logs', first), line(start, {kind: 'startup', resumed: false}) + line(start + 20 * MIN, {kind: 'log_next', next: second}));
+    fs.writeFileSync(path.join(d, 'logs', second), line(start + 20 * MIN, {kind: 'startup', resumed: true, continued: true, previous: first}) + line(start + 30 * MIN, {kind: 'session_end', reason: 'goodbye', turns: 9}));
+    const rows = stats.scan(d);
+    assert.equal(rows[0].goesOn, true); assert.equal(rows[0].continued, undefined);
+    assert.equal(rows[1].continued, true); assert.equal(rows[1].goesOn, undefined); assert.equal(rows[1].resumed, true);
+    assert.equal(stats.report(rows, NOW, local).total, 1, 'one conversation');
+});
+
 test('scan: a big log is read only at its ends; the end line is found at the tail', () => {
     const d = dir();
     writeLog(d, at(0, 8), 25 * MIN, {middle: 5000, turns: 40});

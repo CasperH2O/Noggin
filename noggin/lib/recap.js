@@ -62,6 +62,8 @@ function info(name, list) {
         else if (e.kind === 'handover') { waiting = !!e.comeback; continues = false; }
         else if (e.kind === 'comeback') { waiting = false; continues = !!e.ok; }
         else if (e.kind === 'session_end') ended = true;
+        // A full log that goes on in the next one (D214).
+        else if (e.kind === 'log_next') { ended = true; waiting = false; continues = true; }
     });
     if (!ended) result.status = 'open';
     else if (waiting) result.status = 'waiting';

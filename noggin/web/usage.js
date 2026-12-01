@@ -300,8 +300,15 @@
             el('div', {class: 'setting-block rows'}, t.recent.map(r => el('div', {class: 'usage-row'}, [
                 el('div', {class: 'usage-name', text: talkWhen(r, t.days)}), el('div', {class: 'usage-money', text: span(r.ms)}),
                 el('div', {class: 'usage-use',
-                    text: (r.resumed ? 'Came back after another skill' : r.turns + (r.turns === 1 ? ' turn' : ' turns')) + languageText(r.lines) + (r.reason ? ' · ended: ' + r.reason.replace(/_/g, ' ') : '')})])))
+                    text: talkKind(r) + languageText(r.lines) + (r.reason ? ' · ended: ' + r.reason.replace(/_/g, ' ') : '')})])))
         ];
+    }
+    // What a row of Latest conversations says first: a log that goes on from or in another log (D214),
+    // a comeback after another skill, or the number of turns.
+    function talkKind(r) {
+        const before = r.continued ? 'Goes on from the previous log' : r.resumed ? 'Came back after another skill' : '';
+        if (r.goesOn) return before ? before + ' · goes on in the next log' : 'Goes on in the next log';
+        return before || r.turns + (r.turns === 1 ? ' turn' : ' turns');
     }
     // One request at a time; the answer goes to whichever box is on the page by then.
     function loadTalks() {

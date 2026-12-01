@@ -197,12 +197,84 @@ test('conversation logs: named per conversation, newest first, only log names ca
     assert.match(ConversationLog.read(dir, list[0].name), /"text":"hi"/);
     assert.equal(ConversationLog.read(dir, '../settings.json'), null);
     assert.equal(ConversationLog.read(dir, 'conversation-20260101-000000.jsonl'), null);
+    log.parts = ConversationLog.MAX_PARTS;   // no room to go on: the old stop
     log.bytes = ConversationLog.MAX_BYTES - 10;
     log.write({kind: 'you', text: 'this line does not fit'});
     log.write({kind: 'you', text: 'nor this one'});
     const lines = ConversationLog.read(dir, list[0].name).trim().split('\n').map(l => JSON.parse(l));
     assert.equal(lines.at(-1).kind, 'log_full'); assert.equal(lines.length, 2);
     assert.equal(new ConversationLog(dir, false).file, null, 'logging off writes nothing');
+});
+
+test('conversation logs: a full log goes on in a new one, up to MAX_PARTS', () => {
+    const dir = temp();
+    const log = new ConversationLog(dir, true);
+    log.write({kind: 'you', text: 'first'});
+    const first = path.basename(log.file);
+    log.bytes = ConversationLog.MAX_BYTES - 10;
+    log.write({kind: 'jibo', text: 'the part that does not fit'});
+    const second = path.basename(log.file);
+    assert.notEqual(second, first); assert.ok(second > first, 'sorts after');
+    const one = ConversationLog.read(dir, first).trim().split('\n').map(l => JSON.parse(l));
+    assert.deepEqual(one.map(e => e.kind), ['you', 'log_next']); assert.equal(one[1].next, second);
+    const two = ConversationLog.read(dir, second).trim().split('\n').map(l => JSON.parse(l));
+    assert.deepEqual(two.map(e => e.kind), ['startup', 'jibo']);
+    assert.equal(two[0].resumed, true); assert.equal(two[0].continued, true); assert.equal(two[0].previous, first);
+    assert.equal(two[1].text, 'the part that does not fit', 'the line that did not fit is not lost');
+    assert.equal(log.bytes, Buffer.byteLength(ConversationLog.read(dir, second), 'utf8'), 'its size count starts from its own file');
+    for (let i = 0; i < ConversationLog.MAX_PARTS + 2; i++) { log.bytes = ConversationLog.MAX_BYTES - 10; log.write({kind: 'you', text: 'more ' + i}); }
+    const names = ConversationLog.list(dir).map(l => l.name).sort();
+    assert.equal(names.length, ConversationLog.MAX_PARTS);
+    assert.equal(JSON.parse(ConversationLog.read(dir, names.at(-1)).trim().split('\n').at(-1)).kind, 'log_full', 'then the old stop');
+    assert.equal(log.file, null);
+});
+
+test('conversation logs: when no name is free for the next log, the old log ends with log_full and nothing throws', () => {
+    const dir = temp(), logs = path.join(dir, 'logs');
+    const log = new ConversationLog(dir, true);
+    log.write({kind: 'you', text: 'first'});
+    const two = n => String(n).padStart(2, '0');
+    // Every second the rotation would try is taken.
+    for (let i = 0; i < 70; i++) {
+        const d = new Date(Date.now() + i * 1000);
+        const name = 'conversation-' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '.jsonl';
+        if (!fs.existsSync(path.join(logs, name))) fs.writeFileSync(path.join(logs, name), '');
+    }
+    const first = path.basename(log.file);
+    log.bytes = ConversationLog.MAX_BYTES - 10;
+    assert.doesNotThrow(() => log.write({kind: 'you', text: 'this line does not fit'}));
+    assert.equal(log.file, null);
+    const lines = ConversationLog.read(dir, first).trim().split('\n').map(l => JSON.parse(l));
+    assert.deepEqual(lines.map(e => e.kind), ['you', 'log_full']);
+});
+
+test('conversation logs: a recap transcript does not rotate', () => {
+    const dir = temp();
+    const log = new ConversationLog(dir, false, {recap: true});
+    log.write({kind: 'you', text: 'hi'});
+    log.bytes = ConversationLog.RECAP_MAX_BYTES - 10;
+    log.write({kind: 'you', text: 'this line does not fit'});
+    assert.equal(fs.readdirSync(path.join(dir, 'logs')).length, 1);
+    assert.equal(log.file, null);
+});
+
+test('conversation logs: the least recently written go first, whatever their names say', () => {
+    const dir = temp(), logs = path.join(dir, 'logs');
+    fs.mkdirSync(logs);
+    const make = (name, ageDays) => {
+        const file = path.join(logs, name);
+        fs.writeFileSync(file, 'x');
+        const when = new Date(Date.now() - ageDays * 86400000);
+        fs.utimesSync(file, when, when);
+    };
+    // A name from a bad clock sorts first, but it was written last.
+    make('conversation-19700101-000100.jsonl', 1);
+    for (let i = 0; i < ConversationLog.KEEP - 1; i++) make('conversation-20260101-' + String(i).padStart(6, '0') + '.jsonl', 10 + i);
+    new ConversationLog(dir, true);
+    assert.ok(fs.existsSync(path.join(logs, 'conversation-19700101-000100.jsonl')), 'recent write kept');
+    assert.ok(fs.existsSync(path.join(logs, 'conversation-20260101-000000.jsonl')), 'the first name is newer by write time, so it stays');
+    assert.ok(!fs.existsSync(path.join(logs, 'conversation-20260101-' + String(ConversationLog.KEEP - 2).padStart(6, '0') + '.jsonl')), 'the oldest write went');
+    assert.equal(ConversationLog.list(dir).length, ConversationLog.KEEP - 1, 'one made room for the new log');
 });
 
 test('conversation logs: a second conversation in the same second gets its own file', () => {
@@ -219,6 +291,7 @@ test('conversation logs: a second conversation in the same second gets its own f
 test('conversation logs: multi-byte text counts in bytes, and the oldest go when count or total size is reached', () => {
     const dir = temp();
     const log = new ConversationLog(dir, true);
+    log.parts = ConversationLog.MAX_PARTS;
     log.bytes = ConversationLog.MAX_BYTES - 100;
     log.write({kind: 'you', text: '😀'.repeat(30)});   // 30 characters x2, 120 bytes in UTF-8
     const name = ConversationLog.list(dir)[0].name;

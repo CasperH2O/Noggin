@@ -422,13 +422,33 @@ test('conversation log: lines go out together, the first, a speak and a session 
     assert.ok(Number.isNaN(ConversationLog.startedAt('memory.json')));
 });
 
-test('conversation log: the 2 MB cap counts queued lines, so a full log never passes it', () => {
-    const dir = setup(), log = new ConversationLog(dir, true), file = log.file;
+test('conversation log: the cap counts queued lines, so no log passes it, and the last stops with log_full', () => {
+    const dir = setup(), log = new ConversationLog(dir, true);
     log.write({kind: 'startup'});
-    for (let i = 0; i < 3000; i++) log.write({kind: 'you', text: 'z'.repeat(1000)});
+    const lines = Math.ceil(ConversationLog.MAX_BYTES * (ConversationLog.MAX_PARTS + 1) / 1000);
+    for (let i = 0; i < lines; i++) log.write({kind: 'you', text: 'z'.repeat(1000), n: i});
     assert.equal(log.file, null, 'full');
-    const lines = fs.readFileSync(file, 'utf8').trim().split('\n');
-    assert.ok(fs.statSync(file).size <= ConversationLog.MAX_BYTES + 100);
-    assert.equal(JSON.parse(lines.at(-1)).kind, 'log_full');
+    const logs = ConversationLog.list(dir);
+    // Every line once, in order, across the parts, up to the one that stopped the last log.
+    const said = logs.slice().reverse().reduce((all, item) => all.concat(ConversationLog.entries(ConversationLog.read(dir, item.name)).filter(e => e.kind === 'you').map(e => e.n)), []);
+    assert.ok(said.length > 0 && said.length < lines, 'the last log stopped');
+    said.forEach((n, i) => assert.equal(n, i, 'no line lost or doubled'));
+    assert.equal(logs.length, ConversationLog.MAX_PARTS);
+    logs.forEach(item => assert.ok(item.bytes <= ConversationLog.MAX_BYTES + 200, item.name));
+    assert.equal(JSON.parse(ConversationLog.read(dir, logs[0].name).trim().split('\n').at(-1)).kind, 'log_full');
     log.close();
+});
+
+test('a conversation that outgrew one log is one conversation for the recap', () => {
+    const dir = setup(), log = new ConversationLog(dir, true);
+    log.write({kind: 'startup'});
+    log.write({kind: 'you', text: 'tell me a story'});
+    log.bytes = ConversationLog.MAX_BYTES - 10;
+    log.write({kind: 'jibo', text: 'once upon a time'});
+    log.write({kind: 'session_end', reason: 'goodbye', turns: 2});
+    const names = ConversationLog.list(dir).map(l => l.name).sort();
+    assert.equal(names.length, 2);
+    const parts = names.map(name => recap.info(name, ConversationLog.entries(ConversationLog.read(dir, name))));
+    assert.equal(parts[0].status, 'continues'); assert.equal(parts[1].resumed, true); assert.equal(parts[1].status, 'done');
+    assert.equal(recap.chains(parts).length, 1);
 });

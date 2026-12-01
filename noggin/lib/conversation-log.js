@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // One JSON-lines log per conversation in <data>/logs (mode 0600), shown on the settings page.
 // Text only: what was said, expressions, timings and token use; never audio or the key.
-// Keeps the newest KEEP logs of at most MAX_BYTES each, and at most TOTAL_BYTES together.
+// Keeps the newest KEEP logs of at most MAX_BYTES each, and at most TOTAL_BYTES together. A
+// conversation that reaches MAX_BYTES goes on in a new log (D214), up to MAX_PARTS logs.
 // With logs off but memory learning on, it keeps only what the recap needs (who said what, and
 // how the conversation ended) in a hidden recap-*.jsonl, which the recap deletes once done (D55).
 // Lines go to disk together every FLUSH_MS; a line that ends or hands over the conversation goes
@@ -10,8 +11,9 @@
 const fs = require('fs'), path = require('path');
 const files = require('./files'), strings = require('./text');
 const KEEP = 200;
-const MAX_BYTES = 2 * 1024 * 1024;
-const TOTAL_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024;
+const TOTAL_BYTES = 40 * 1024 * 1024;
+const MAX_PARTS = 5;
 const NAME = /^conversation-\d{8}-\d{6}\.jsonl$/;
 const RECAP_NAME = /^recap-\d{8}-\d{6}\.jsonl$/;
 const RECAP_KEEP = 50;
@@ -46,7 +48,7 @@ class ConversationLog {
     // options.recap: keep a recap transcript when the log itself is off.
     constructor(dataDir, enabled, options) {
         this.dir = folder(dataDir); this.file = null; this.bytes = 0; this.enabled = enabled !== false;
-        this.queue = []; this.timer = null; this.written = false;
+        this.queue = []; this.timer = null; this.written = false; this.parts = 1;
         this.recapOnly = !this.enabled && !!(options && options.recap);
         if (!this.enabled && !this.recapOnly) return;
         try {
@@ -66,8 +68,10 @@ class ConversationLog {
             entry = kept;
         }
         let line = JSON.stringify(Object.assign({t: new Date().toISOString()}, entry)) + '\n';
+        const limit = this.recapOnly ? RECAP_MAX_BYTES : MAX_BYTES, size = Buffer.byteLength(line, 'utf8');
         // Counted here, before the write, so the cap holds for what is still queued.
-        const full = this.bytes + Buffer.byteLength(line, 'utf8') > (this.recapOnly ? RECAP_MAX_BYTES : MAX_BYTES);
+        if (this.bytes + size > limit) this.rotate();
+        const full = this.bytes + size > limit;
         if (full) line = JSON.stringify({t: new Date().toISOString(), kind: 'log_full', bytes: this.bytes}) + '\n';
         this.queue.push(line);
         this.bytes += Buffer.byteLength(line, 'utf8');
@@ -75,6 +79,22 @@ class ConversationLog {
         if (full || !this.written || AT_ONCE[entry && entry.kind]) this.flush();
         else if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, FLUSH_MS);
         if (full) this.file = null;
+    }
+    // A full conversation log goes on in the next one (D214): the old log ends with a pointer, the
+    // new one opens as a continuation. Nothing changes when it cannot (the caller ends the log).
+    rotate() {
+        if (this.recapOnly || this.parts >= MAX_PARTS || !this.file) return;
+        const old = path.basename(this.file);
+        let name;
+        try { name = freeName(this.dir, 'conversation-', Math.max(Date.now(), startedAt(old) + 1000)); } catch (_) { return; }
+        this.queue.push(JSON.stringify({t: new Date().toISOString(), kind: 'log_next', next: name}) + '\n');
+        this.flush();
+        if (!this.file) return;
+        this.file = path.join(this.dir, name); this.bytes = 0; this.written = false; this.parts++;
+        try { prune(this.dir); } catch (_) {}
+        const start = JSON.stringify({t: new Date().toISOString(), kind: 'startup', resumed: true, continued: true, previous: old}) + '\n';
+        this.queue.push(start);
+        this.bytes += Buffer.byteLength(start, 'utf8');
     }
     // Everything queued, in one append.
     flush() {
@@ -90,15 +110,18 @@ class ConversationLog {
     close() { this.flush(); }
 }
 
-// Make room for one more log: the oldest go until there are fewer than KEEP and a full new
-// log still fits in TOTAL_BYTES.
+// Make room for one more log: the least recently written go until there are fewer than KEEP and
+// a full new log still fits in TOTAL_BYTES. By file age, not name: a log is as old as its last
+// write (D214).
 function prune(dir) {
-    const old = fs.readdirSync(dir).filter(n => NAME.test(n)).sort();
-    const sizes = old.map(n => { try { return fs.statSync(path.join(dir, n)).size; } catch (_) { return 0; } });
-    let total = sizes.reduce((sum, size) => sum + size, 0), count = old.length;
+    const old = fs.readdirSync(dir).filter(n => NAME.test(n)).map(name => {
+        try { const stat = fs.statSync(path.join(dir, name)); return {name: name, bytes: stat.size, age: stat.mtime.getTime()}; }
+        catch (_) { return {name: name, bytes: 0, age: 0}; }
+    }).sort((a, b) => a.age - b.age || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    let total = old.reduce((sum, item) => sum + item.bytes, 0), count = old.length;
     for (let i = 0; i < old.length && (count >= KEEP || total + MAX_BYTES > TOTAL_BYTES); i++) {
-        try { fs.unlinkSync(path.join(dir, old[i])); } catch (_) {}
-        total -= sizes[i]; count--;
+        remove(dir, old[i].name);
+        total -= old[i].bytes; count--;
     }
 }
 
@@ -204,5 +227,6 @@ ConversationLog.RECAP_MS = RECAP_MS;
 ConversationLog.read = read;
 ConversationLog.KEEP = KEEP;
 ConversationLog.MAX_BYTES = MAX_BYTES;
+ConversationLog.MAX_PARTS = MAX_PARTS;
 ConversationLog.TOTAL_BYTES = TOTAL_BYTES;
 module.exports = ConversationLog;

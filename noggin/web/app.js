@@ -539,6 +539,9 @@
             else if (e.kind === 'tool_call') row('', '', '→ ' + e.name.replace(/_/g, ' '));
             else if (e.kind === 'comeback') row('', '', e.ok ? '← back' + (e.said ? ': "' + e.said + '"' : '') : '← did not come back (' + e.reason + ')');
             else if (e.kind === 'session_end') row('', '', 'Ended: ' + String(e.reason).replace(/_/g, ' '));
+            else if (e.kind === 'log_next') row('', '', 'Goes on in the next log');
+            else if (e.kind === 'log_full') row('', '', 'Not saved beyond this point');
+            else if (e.kind === 'startup' && e.continued) row('', '', 'Goes on from the previous log');
             else if (e.kind === 'error' || e.kind === 'failed') row('', '', 'Problem: ' + (e.error || e.message || ''));
         });
         return lines.length ? lines : [el('div', {class: 'empty', text: 'Nothing was said.'})];
