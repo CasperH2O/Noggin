@@ -30,10 +30,10 @@ test('a played clip shows under its turn\'s Jibo line; rejected, dropped and nev
     ]));
     assert.deepEqual(rows.map(r => r.who), ['You', 'Jibo']);
     const chips = jiboRow(rows, 'Hi!').chips;
-    assert.deepEqual(chips.map(c => c.label || c.word), ['curious', 'yes', 'waving'], 'in the order they started');
-    assert.equal(chips[0].hint, 'reacting');
-    assert.deepEqual([chips[2].kind, chips[2].char], ['emoji', '👋']);
-    assert.ok(!rows.some(r => r.chips.some(c => /happy|goodbye|sad/.test(c.label || ''))));
+    // In the order they started; a mood that played an emoji clip shows the emoji and the mood (D218).
+    assert.deepEqual(chips.map(c => [c.kind, c.char, c.text, c.timing]),
+        [['expression', null, 'curious', 'Before'], ['expression', null, 'yes', 'With'], ['emoji', '👋', 'hello', 'During']]);
+    assert.ok(!rows.some(r => r.chips.some(c => /happy|goodbye|sad/.test(c.text))));
 });
 
 test('a keyword emoji shows once its line was said; one that missed its word or was never said does not', () => {
@@ -47,7 +47,7 @@ test('a keyword emoji shows once its line was said; one that missed its word or 
         {kind: 'jibo', turn: 3, text: 'Robots like books. And pizza. A cat'}
     ]));
     const chips = jiboRow(rows, 'Robots like books. And pizza. A cat').chips;
-    assert.deepEqual(chips.map(c => [c.kind, c.char, c.word]), [['emoji', '🤖', 'robot']]);
+    assert.deepEqual(chips.map(c => [c.kind, c.char, c.text, c.timing]), [['emoji', '🤖', 'robot', 'During']]);
 });
 
 test('a tool call\'s follow-up reply has the same turn: each clip goes under the reply of the line it played with', () => {
@@ -64,8 +64,8 @@ test('a tool call\'s follow-up reply has the same turn: each clip goes under the
         {kind: 'anim', via: 'line', turn: 5, line: 0, name: 'yep_01', label: 'yes', result: 'STOPPED', start: 2010},
         {kind: 'jibo', turn: 5, text: 'Done.'}
     ]));
-    assert.deepEqual(jiboRow(rows, 'Sure!').chips.map(c => c.label), ['happy']);
-    assert.deepEqual(jiboRow(rows, 'Done.').chips.map(c => c.label), ['yes']);
+    assert.deepEqual(jiboRow(rows, 'Sure!').chips.map(c => c.text), ['happy']);
+    assert.deepEqual(jiboRow(rows, 'Done.').chips.map(c => c.text), ['yes']);
 });
 
 test('a keyword emoji of a line that timed out, was refused or was cut by the end never shows, also not on a later line', () => {
@@ -86,24 +86,104 @@ test('a keyword emoji of a line that timed out, was refused or was cut by the en
     assert.ok(rows.every(r => r.chips.length === 0), JSON.stringify(rows.filter(r => r.chips.length)));
 });
 
-test('a dance shows unless it ran out of time; clips without a Jibo line get a row of their own', () => {
+test('a dance shows unless it ran out of time; Before the words said after it, After the words it followed', () => {
     const rows = history.rows(log([
-        {kind: 'speak', turn: null, line: null, expression: 'smile', play: 'eye_happy_00', at: 504, text: 'Hello!'},
-        {kind: 'anim', via: 'line', turn: null, line: null, name: 'eye_happy_00', label: 'smile', result: 'STOPPED', start: 510},
+        // The dance tool, as on the robot: an empty first reply, the call, the dance, the follow-up.
         {kind: 'you', turn: 1, text: 'Dance for me'},
         {kind: 'jibo', turn: 1, text: ''},
         {kind: 'tool_call', turn: 1, name: 'dance'},
-        {kind: 'speak', turn: 1, anim: 'Smooth_Jazz_music_dance_01', dance: 'slow', from: 'random'},
+        {kind: 'speak', turn: 1, anim: 'Techno_dance_01', dance: 'techno', from: 'keyword'},
         {kind: 'tool_result', turn: 1, name: 'dance', ok: true},
-        {kind: 'jibo', turn: 1, text: 'That was fun!'},
+        {kind: 'speak', turn: 1, line: 0, text: 'That was a techno dance.', at: 30000},
+        {kind: 'spoken', turn: 1, line: 0, at: 31000},
+        {kind: 'jibo', turn: 1, text: 'That was a techno dance.'},
+        // Jibo spoke first, then danced, and said nothing after it.
         {kind: 'you', turn: 2, text: 'Again'},
-        {kind: 'speak', turn: 2, anim: 'Disco_dance_01', dance: 'disco', from: 'again'},
-        {kind: 'speak_timeout', ms: 45000, turn: 2, dance: 'Disco_dance_01'},
-        {kind: 'jibo', turn: 2, text: 'Oops.'}
+        {kind: 'speak', turn: 2, line: 0, text: 'Here goes!', at: 40000},
+        {kind: 'spoken', turn: 2, line: 0, at: 40500},
+        {kind: 'jibo', turn: 2, text: 'Here goes!'},
+        {kind: 'tool_call', turn: 2, name: 'dance'},
+        {kind: 'speak', turn: 2, anim: 'Slow_dance_01', dance: 'slow', from: 'again'},
+        // Ran out of time: never shows.
+        {kind: 'you', turn: 3, text: 'One more'},
+        {kind: 'speak', turn: 3, anim: 'Disco_dance_01', dance: 'disco', from: 'again'},
+        {kind: 'speak_timeout', ms: 45000, turn: 3, dance: 'Disco_dance_01'},
+        {kind: 'jibo', turn: 3, text: 'Oops.'},
+        // A line's mood: the dance, then the words.
+        {kind: 'you', turn: 4, text: 'Party!'},
+        {kind: 'speak', turn: 4, anim: 'Party_dance_01', dance: 'party', from: 'keyword'},
+        {kind: 'speak', turn: 4, line: 0, text: 'Woo!', at: 90000},
+        {kind: 'spoken', turn: 4, line: 0, at: 90500},
+        {kind: 'jibo', turn: 4, text: 'Woo!'}
     ]));
-    assert.deepEqual(rows[0], {t: '2026-11-30T20:46:34.000Z', who: '', text: '', chips: [{kind: 'expression', label: 'smile', hint: null, title: 'eye_happy_00 · line'}]});
-    assert.deepEqual(jiboRow(rows, 'That was fun!').chips.map(c => [c.label, c.hint]), [['dance', 'slow']]);
-    assert.deepEqual(jiboRow(rows, 'Oops.').chips, []);
+    const pills = text => jiboRow(rows, text).chips.map(c => [c.kind, c.text, c.timing]);
+    assert.deepEqual(pills('That was a techno dance.'), [['dance', 'techno dance', 'Before']]);
+    assert.deepEqual(pills('Here goes!'), [['dance', 'slow dance', 'After']]);
+    assert.deepEqual(pills('Oops.'), []);
+    assert.deepEqual(pills('Woo!'), [['dance', 'party dance', 'Before']]);
+});
+
+test('a sound is Before or After the words by its placement; a sound alone has no timing', () => {
+    const rows = history.rows(log([
+        {kind: 'sound_request', turn: 1, intent: 'delight', placement: 'after'},
+        {kind: 'speak', turn: 1, line: 0, text: 'Listen.', at: 100},
+        {kind: 'spoken', turn: 1, line: 0, at: 600},
+        {kind: 'anim', via: 'sound', turn: 1, line: null, name: 'ei_greeting_02', result: 'completed', start: 700},
+        {kind: 'jibo', turn: 1, text: 'Listen.'},
+        {kind: 'sound_request', turn: 2, intent: 'a farewell', placement: 'before'},
+        {kind: 'anim', via: 'sound', turn: 2, line: null, name: 'ei_goodbye_01', result: 'completed', start: 900},
+        {kind: 'speak', turn: 2, line: 0, text: 'Bye!', at: 1500},
+        {kind: 'spoken', turn: 2, line: 0, at: 1900},
+        {kind: 'jibo', turn: 2, text: 'Bye!'},
+        {kind: 'sound_request', turn: 3, intent: 'delight', placement: 'only'},
+        {kind: 'anim', via: 'sound', turn: 3, line: null, name: 'ei_greeting_02', result: 'completed', start: 3000},
+        {kind: 'jibo', turn: 3, text: 'Ta-da'}
+    ]));
+    const pills = text => jiboRow(rows, text).chips.map(c => [c.kind, c.text, c.timing]);
+    assert.deepEqual(pills('Listen.'), [['sound', 'greeting', 'After']]);
+    assert.deepEqual(pills('Bye!'), [['sound', 'goodbye', 'Before']]);
+    assert.deepEqual(pills('Ta-da'), [['sound', 'greeting', null]]);
+});
+
+test('lines outside a turn that were said are Jibo rows with their clips; petting gets a Jibo row of its own', () => {
+    const rows = history.rows(log([
+        {kind: 'speak', turn: null, line: null, expression: 'hello', play: 'greetings_01', at: 504, language: 'nl', text: 'Hallo!'},
+        {kind: 'dutch_refused', turn: null, line: null, reason: 'refused'},
+        {kind: 'speak', turn: null, line: null, language: 'en', fallback: 'fixed line', text: 'Hello!'},
+        {kind: 'spoken', turn: null, line: null, at: 1200},
+        {kind: 'anim', via: 'line', turn: null, line: null, name: 'greetings_01', label: 'hello', result: 'STOPPED', start: 510},
+        {kind: 'you', turn: 1, text: 'Hi'},
+        {kind: 'anim', via: 'pet', turn: null, line: null, name: 'rub_head_l_01', label: 'petting', result: 'STOPPED', start: 3000},
+        {kind: 'speak', turn: null, line: null, emoji: 'notice', play: 'Emoji_Money', at: 5000, text: 'Your OpenAI credit is low.'},
+        {kind: 'anim', via: 'notice', turn: null, line: null, name: 'Emoji_Money', label: 'notice', result: 'STOPPED', start: 5010},
+        {kind: 'spoken', turn: null, line: null, at: 6000}
+    ]));
+    assert.deepEqual(rows.map(r => [r.who, r.text, r.chips.map(c => [c.kind, c.char, c.text, c.timing])]), [
+        ['Jibo', 'Hello!', [['expression', null, 'hello', 'With']]],
+        ['You', 'Hi', []],
+        ['Jibo', '', [['petting', null, 'petting', null]]],
+        ['Jibo', 'Your OpenAI credit is low.', [['emoji', '💰', 'money', 'With']]]
+    ], 'the refused Dutch line is not shown, its English fallback is');
+});
+
+test('a clip outside a turn stays with its own line even when its entry comes after the next line; trouble lines too', () => {
+    const rows = history.rows(log([
+        {kind: 'speak', turn: null, line: null, expression: 'love', play: 'affection_04', at: 500, text: 'Hi!'},
+        {kind: 'spoken', turn: null, line: null, at: 1800},
+        // The notice is said while the greeting's clip still plays, and its emoji waits for the eye.
+        {kind: 'speak', turn: null, line: null, emoji: 'notice', after: true, play: 'Emoji_Money', at: 1900, text: 'Your credit is low.'},
+        {kind: 'anim', via: 'line', turn: null, line: null, name: 'affection_04', label: 'love', result: 'STOPPED', start: 600},
+        {kind: 'spoken', turn: null, line: null, at: 4000},
+        {kind: 'anim', via: 'emoji', turn: null, line: null, name: 'Emoji_Money', label: 'notice', result: 'STOPPED', start: 5600},
+        {kind: 'speak', turn: null, line: null, emoji: 'no_credit', via: 'trouble', play: 'Emoji_Battery', at: 8000, text: 'I am out of credit.'},
+        {kind: 'anim', via: 'trouble', turn: null, line: null, name: 'Emoji_Battery', label: 'no_credit', result: 'STOPPED', start: 8010},
+        {kind: 'spoken', turn: null, line: null, at: 9000}
+    ]));
+    assert.deepEqual(rows.map(r => [r.who, r.text, r.chips.map(c => [c.kind, c.char, c.text, c.timing])]), [
+        ['Jibo', 'Hi!', [['expression', null, 'love', 'With']]],
+        ['Jibo', 'Your credit is low.', [['emoji', '💰', 'money', 'During']]],
+        ['Jibo', 'I am out of credit.', [['emoji', '🔋', 'battery', 'With']]]
+    ]);
 });
 
 test('an older log without labels still reads: the clip\'s name, made readable', () => {
@@ -117,7 +197,7 @@ test('an older log without labels still reads: the clip\'s name, made readable',
         {kind: 'jibo', turn: 4, text: 'Yes!'},
         'not json'
     ]) + 'not json\n');
-    assert.deepEqual(jiboRow(rows, 'Yes!').chips.map(c => [c.kind, c.label || c.word, c.char || null]),
+    assert.deepEqual(jiboRow(rows, 'Yes!').chips.map(c => [c.kind, c.text, c.char || null]),
         [['expression', 'excited', null], ['emoji', 'computer chip', null]]);
 });
 

@@ -442,12 +442,13 @@ textarea.about { min-height: 0; resize: vertical; font-family: inherit; font-siz
 .log-said { flex: 1; min-width: 0; }
 .log-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .log-said > .log-chips:first-child { margin-top: 0; }
-.log-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: var(--radius-pill);
+.log-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 6px; border-radius: var(--radius-pill);
     font-size: 12px; font-weight: 600; background: var(--accent-dim); color: var(--accent-blue); }
 :root[data-appearance="dark"] .log-chip { color: var(--jibo-blue); }
-.log-chip-hint { color: var(--steel); font-weight: 400; }
-.log-chip.is-emoji { padding-left: 6px; }
-.log-emoji { font-size: 18px; line-height: 1; }
+.log-chip-timing { color: var(--steel); font-weight: 400; }
+.log-chip-icon { display: inline-flex; }
+.log-chip-icon svg { width: 16px; height: 16px; }
+.log-emoji { font-size: 16px; line-height: 1; }
 .empty { color: var(--steel); padding: 18px 0; text-align: center; }
 .loading { color: var(--steel); padding: 48px 0; text-align: center; }
 .inline-control { display: flex; align-items: center; gap: 8px; width: 100%; }

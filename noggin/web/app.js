@@ -534,7 +534,7 @@
         panels: {},
         // Does nothing until usage.js replaces it, so a missing Usage script costs only that tab.
         usage: {keysChanged() {}, opened() {}, drawCharts() {}},
-        el: el, request: request, toast: toast, render: render, settingsPanel: settingsPanel, updateSaveBar: updateSaveBar,
+        el: el, icon: icon, request: request, toast: toast, render: render, settingsPanel: settingsPanel, updateSaveBar: updateSaveBar,
         state: () => state, pending: () => pending, errors: () => errors,
         newAdminKey: () => newAdminKey, setNewAdminKey: value => { newAdminKey = value; }
     };
