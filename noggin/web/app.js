@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Noggin's settings page: builds every tab from the schema the robot sends (GET /api/settings),
-// keeps unsaved changes until Save (POST /api/settings) and shows the conversation logs. The
-// Memory and Usage tabs are in memory.js and usage.js, loaded after this file.
+// and keeps unsaved changes until Save (POST /api/settings). The Memory, Usage and History tabs
+// are in memory.js, usage.js and history.js, loaded after this file.
 // Plain browser JavaScript, ES2015, no libraries.
 (function () {
     'use strict';
@@ -30,7 +30,7 @@
         skills: 'What Jibo may do for you during a conversation.',
         memory: 'What Jibo remembers about your household, and short notes of the last two weeks of conversations. Several people talk to Jibo and he cannot tell who is who, so everything here is shared by everyone in the house.',
         usage: 'How often Jibo talks, counted from his conversation logs, and what his OpenAI use costs, read with a read-only admin key. Jibo asks OpenAI when you open this tab or press Refresh, and keeps the answer for 15 minutes.',
-        history: 'What was said in recent conversations. Never audio, never the key.'
+        history: 'What was said in recent conversations, with the expressions and eye emoji Jibo played. Never audio, never the key.'
     };
 
     let state = null;          // the last answer of GET /api/settings
@@ -517,63 +517,6 @@
         return out;
     }
 
-    // ---- history ----
-    // When a log started, from the robot's list (`started`, ms), or its name.
-    function when(item) {
-        if (!Number.isFinite(item.started)) return item.name;
-        const date = new Date(item.started);
-        const day = date.toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
-        return day + ' ' + date.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
-    }
-    function timeline(text) {
-        const lines = [];
-        text.split('\n').forEach(line => {
-            if (!line.trim()) return;
-            let e;
-            try { e = JSON.parse(line); } catch (_) { return; }
-            const at = e.t ? new Date(e.t).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '';
-            const row = (who, cls, words) => lines.push(el('div', {class: 'log-line'}, [el('span', {class: 'log-time', text: at}),
-                el('span', {class: 'log-who ' + cls, text: who}), el('span', {class: cls === '' ? 'log-note' : '', text: words})]));
-            if (e.kind === 'you' && e.text) row('You', '', e.text);
-            else if (e.kind === 'jibo' && e.text) row('Jibo', 'is-jibo', e.text);
-            else if (e.kind === 'tool_call') row('', '', '→ ' + e.name.replace(/_/g, ' '));
-            else if (e.kind === 'comeback') row('', '', e.ok ? '← back' + (e.said ? ': "' + e.said + '"' : '') : '← did not come back (' + e.reason + ')');
-            else if (e.kind === 'session_end') row('', '', 'Ended: ' + String(e.reason).replace(/_/g, ' '));
-            else if (e.kind === 'log_next') row('', '', 'Goes on in the next log');
-            else if (e.kind === 'log_full') row('', '', 'Not saved beyond this point');
-            else if (e.kind === 'startup' && e.continued) row('', '', 'Goes on from the previous log');
-            else if (e.kind === 'error' || e.kind === 'failed') row('', '', 'Problem: ' + (e.error || e.message || ''));
-        });
-        return lines.length ? lines : [el('div', {class: 'empty', text: 'Nothing was said.'})];
-    }
-    function historyPanel() {
-        const list = el('div', {class: 'setting-block'}, [el('div', {class: 'empty', text: 'Loading…'})]);
-        request('GET', '/api/logs').then(result => {
-            const logs = (result.json && result.json.logs) || [];
-            if (!logs.length) { list.replaceChildren(el('div', {class: 'empty', text: 'No conversations yet.'})); return; }
-            list.replaceChildren();
-            logs.forEach(item => {
-                const view = el('div', {class: 'log-view', hidden: true});
-                const button = el('button', {class: 'btn btn-flat', type: 'button', text: 'View', onclick: () => {
-                    if (!view.hidden) { view.hidden = true; button.textContent = 'View'; return; }
-                    button.textContent = 'Hide'; view.hidden = false;
-                    view.replaceChildren(el('div', {class: 'empty', text: 'Loading…'}));
-                    fetch('/api/logs/' + encodeURIComponent(item.name), {cache: 'no-store'}).then(r => r.text()).then(text => view.replaceChildren.apply(view, timeline(text)))
-                        .catch(() => view.replaceChildren(el('div', {class: 'empty', text: 'Jibo did not answer.'})));
-                }});
-                list.appendChild(el('div', {}, [
-                    el('div', {class: 'log-row'}, [
-                        el('div', {}, [el('div', {class: 'log-title', text: when(item)}), el('div', {class: 'log-sub', text: Math.max(1, Math.round(item.bytes / 1024)) + ' KB'})]),
-                        el('div', {class: 'log-actions'}, [button, el('a', {class: 'btn btn-flat',
-                            href: '/api/logs/' + encodeURIComponent(item.name), download: item.name, text: 'Download'})])
-                    ]),
-                    view
-                ]));
-            });
-        }).catch(() => list.replaceChildren(el('div', {class: 'empty', text: 'Jibo did not answer.'})));
-        return settingsPanel('history').concat([el('h2', {class: 'section-header', text: 'Recent conversations'}), list]);
-    }
-
     // Whether Dutch can be spoken: the robot looked for the Dutch Voice skill when the page loaded.
     function dutchVoiceNote() {
         const v = state.dutchVoice || {};
@@ -585,7 +528,7 @@
             : 'This Dutch Voice does not fit this Noggin: update both. Until then Jibo speaks English.'});
     }
     // ---- page ----
-    // What the other tabs' scripts use (memory.js, usage.js). Each adds its panel to `panels`;
+    // What the other tabs' scripts use (memory.js, usage.js, history.js). Each adds its panel to `panels`;
     // usage.js also sets `usage` {keysChanged(), opened(), drawCharts()}.
     const page = window.NogginPage = {
         panels: {},
@@ -597,7 +540,6 @@
     };
     function panelFor(tab) {
         if (tab === 'persona') return personaPanel();
-        if (tab === 'history') return historyPanel();
         if (page.panels[tab]) return page.panels[tab]();
         return settingsPanel(tab);
     }

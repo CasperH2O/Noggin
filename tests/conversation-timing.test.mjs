@@ -361,7 +361,7 @@ test('first line: a reaction that comes while the line waits plays first, and th
     assert.equal(h.logs.find(e => e.kind === 'jibo').reaction.played, 'with first line');
     await until(() => h.logs.some(e => e.kind === 'anim' && e.turn === 1));
     const anim = h.logs.find(e => e.kind === 'anim' && e.turn === 1), speak = h.logs.find(e => e.kind === 'speak' && e.turn === 1);
-    assert.equal(anim.name, 'surprised_02'); assert.ok(anim.asked <= speak.at, 'the clip is asked before the words');
+    assert.equal(anim.name, 'surprised_02'); assert.equal(anim.label, 'surprised'); assert.ok(anim.asked <= speak.at, 'the clip is asked before the words');
     assert.equal(speak.lead, 'none', 'an eye clip does not hold the words');
     h.talk.close();
 });
@@ -416,7 +416,7 @@ test('late first-line expression (D99): the words go at once; an eye expression 
     eye.emit('removeAnimation');
     await until(() => h.logs.some(e => e.kind === 'anim' && e.via === 'late'));
     const late = h.logs.find(e => e.kind === 'anim' && e.via === 'late');
-    assert.equal(late.name, 'eye_happy_01'); assert.equal(late.line, 0); assert.equal(late.eye.how, 'free'); assert.ok(late.eye.ms >= 50, JSON.stringify(late));
+    assert.equal(late.name, 'eye_happy_01'); assert.equal(late.label, 'happy'); assert.equal(late.line, 0); assert.equal(late.eye.how, 'free'); assert.ok(late.eye.ms >= 50, JSON.stringify(late));
     await untilListening(h);
     assert.equal(h.logs.find(e => e.kind === 'jibo').expressions[0], 'happy (late)');
     assert.equal(h.logs.filter(e => e.kind === 'line_wait')[1].used, null, 'not again on line 2');
@@ -493,7 +493,7 @@ test('late first-line body clip (D102): refused while speech holds the body, ask
     assert.deepEqual(anims.map(e => e.result), ['REJECTED', 'REJECTED', 'STOPPED']);
     assert.deepEqual(anims.map(e => e.tries), [undefined, 2, 3]);
     assert.ok(anims[1].asked - anims[0].end >= 140, 'a pause between tries');
-    assert.ok(anims.every(e => e.via === 'late' && e.line === 0));
+    assert.ok(anims.every(e => e.via === 'late' && e.line === 0 && e.label === 'surprised'));
     await untilListening(h);
     assert.equal(h.logs.find(e => e.kind === 'jibo').expressions[0], 'surprised (late)');
     assert.ok(!h.logs.some(e => e.kind === 'late_dropped'));
@@ -542,7 +542,7 @@ test('line 2 clip (D102): the words never wait for it, it is asked once they are
     await until(() => h.logs.filter(e => e.kind === 'anim' && e.name === 'excited_01').length === 3);
     const anims = h.logs.filter(e => e.kind === 'anim' && e.name === 'excited_01');
     assert.deepEqual(anims.map(e => e.result), ['REJECTED', 'REJECTED', 'STOPPED']);
-    assert.ok(anims.every(e => e.via === 'line' && e.line === 1));
+    assert.ok(anims.every(e => e.via === 'line' && e.line === 1 && e.label === speak.expression));
     assert.ok(anims[0].asked >= speak.at - 5, 'asked with the words, not before');
     await untilListening(h);
     assert.ok(!h.logs.some(e => e.kind === 'late_dropped'));

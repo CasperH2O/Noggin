@@ -34,6 +34,7 @@ test('animdb: the animation starts first, next to the words, with its LED channe
     await until(() => h.logs.some(e => e.kind === 'anim'));
     const anim = h.logs.find(e => e.kind === 'anim');
     assert.equal(anim.result, 'STOPPED'); assert.equal(anim.ledStripped, true); assert.ok(anim.start >= anim.asked && anim.end >= anim.start);
+    assert.equal(anim.label, 'hello');
     assert.equal(db.centred.length, 0, 'greetings_01 ends neutral');
     const off = h.talk.player.play('Confused_01', {via: 'test'});
     assert.equal(await off.done, 'STOPPED');
@@ -83,6 +84,8 @@ test('the reaction plays through the animation database at once and never holds 
     assert.deepEqual(h.said.slice(1), ['No way!', 'That is wonderful.']);
     await untilListening(h);
     assert.equal(h.logs.find(e => e.kind === 'jibo').reaction.played, 'before');
+    await until(() => h.logs.some(e => e.kind === 'anim' && e.via === 'reaction'));
+    assert.equal(h.logs.find(e => e.kind === 'anim' && e.via === 'reaction').label, 'surprised', 'the History tab names the clip by its label');
     h.talk.close();
 });
 

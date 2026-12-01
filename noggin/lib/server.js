@@ -34,6 +34,8 @@ const STATIC = {
     '/app.js': {file: 'app.js', type: 'application/javascript; charset=utf-8'},
     '/memory.js': {file: 'memory.js', type: 'application/javascript; charset=utf-8'},
     '/usage.js': {file: 'usage.js', type: 'application/javascript; charset=utf-8'},
+    '/emoji-chars.js': {file: 'emoji-chars.js', type: 'application/javascript; charset=utf-8'},
+    '/history.js': {file: 'history.js', type: 'application/javascript; charset=utf-8'},
     '/logo.png': {file: 'logo.png', type: 'image/png'},
     '/favicon.png': {file: 'logo.png', type: 'image/png'}
 };

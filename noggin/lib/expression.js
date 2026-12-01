@@ -133,7 +133,7 @@ class ExpressionPlayer {
     write(entry, result, extra) {
         const info = entry.info, at = t => t === undefined ? null : Math.round(this.since(t));
         this.log.write(Object.assign({kind: 'anim', via: info.via || null, turn: info.turn === undefined ? null : info.turn,
-            line: info.line === undefined ? null : info.line, name: entry.name, result: result,
+            line: info.line === undefined ? null : info.line, name: entry.name, label: info.label || undefined, result: result,
             asked: at(entry.asked), loaded: at(entry.loadedAt), start: at(entry.startAt), end: at(this.now()),
             ledStripped: entry.ledStripped === undefined ? null : entry.ledStripped, held: entry.heldFrames || undefined,
             body: entry.body === undefined ? null : entry.body, eye: info.eye || undefined, tries: info.tries || undefined}, extra || {}));

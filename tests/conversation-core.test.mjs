@@ -389,7 +389,7 @@ test('a notice after the greeting, once, with its emoji; none on a comeback (D74
     const ended = h.talk.open(); await untilListening(h);
     assert.equal(h.said[0], 'Hi!');
     assert.match(h.said[1], /^Heads up: my thinking money/);
-    assert.ok(h.logs.some(e => e.kind === 'anim' && e.name === 'Emoji_Money' && e.via === 'notice'));
+    assert.ok(h.logs.some(e => e.kind === 'anim' && e.name === 'Emoji_Money' && e.via === 'notice' && e.label === 'notice'));
     assert.deepEqual(h.rules[1], {hotWords: false}, "no keyword emoji of speech's own over the notice's");
     assert.equal(said, 1);
     h.talk.close('test'); await ended;

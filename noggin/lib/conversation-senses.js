@@ -94,7 +94,7 @@ const methods = {
         // Counts as an expression: the next mood waits the usual gap after it.
         this.policy.used('pet', this.now());
         const startedAt = this.now(), state = this.state;
-        const played = this.petting = this.player.play(clip.name, {via: 'pet', keep: true});
+        const played = this.petting = this.player.play(clip.name, {via: 'pet', label: 'petting', keep: true});
         // Its motors and sounds are noise to the microphone, with the echo tail after them.
         this.holdMic(played.done.then(() => delay(this.config.echoTailMs || 0)), {maxMs: this.petHoldMaxMs || PET_HOLD_MAX_MS, fresh: true});
         return played.done.then(result => {

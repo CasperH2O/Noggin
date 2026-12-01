@@ -74,7 +74,7 @@ const methods = {
         this.policy.used(reaction.label, this.now()); reaction.played = 'before';
         this.thinking.stop();
         const anim = reaction.play = this.choose(reaction.label, reaction.size);
-        const played = this.player.play(anim, {via: 'reaction', turn: turn.n});
+        const played = this.player.play(anim, {via: 'reaction', turn: turn.n, label: reaction.label});
         // Only a clip known to leave the body still keeps the microphone open (D89).
         if (played.body !== false) this.holdMic(played.done);
     },
@@ -119,7 +119,7 @@ const methods = {
             const eye = how ? {how: how, ms: this.now() - from} : undefined;
             // The wait for the eye may have run into another clip: that one keeps the stage.
             if (live() && this.player.busy()) return dropped({tries: 0, result: 'busy'}, eye);
-            return this.playBesideLine(anim, {via: 'late', turn: turn.n, line: 0, eye: eye}, live, () => {
+            return this.playBesideLine(anim, {via: 'late', turn: turn.n, line: 0, label: label, eye: eye}, live, () => {
                 // Counted (expression gap, the turn's expressions) only when it plays.
                 late.played = true;
                 if (!this.active || turn.skipped) return;
@@ -313,17 +313,17 @@ const methods = {
     // How a line's clip goes with its words: {later, beside, lead, by}. A notice's or trouble line's
     // emoji waits for the expression still playing (D98); a line after the first plays its clip
     // beside its words, which never wait (D102); otherwise the clip leads and the words follow.
-    // `by` is how the lead ended, once it has.
-    lineClip(anim, at, token, holdMs) {
+    // `by` is how the lead ended, once it has. `label` names the clip in the log.
+    lineClip(anim, at, token, holdMs, label) {
         const turn = at ? at.turn : null, line = at ? at.line : null;
         const later = anim && at && at.emoji && this.player.busy();
         const clip = {later: later, beside: !later && anim && at && at.beside, lead: Promise.resolve(), by: null};
         if (later) {
-            this.player.idle().then(() => { if (this.active && this.lineToken === token) this.player.play(anim, {via: 'emoji', turn: turn, line: line, holdMs: holdMs}); });
+            this.player.idle().then(() => { if (this.active && this.lineToken === token) this.player.play(anim, {via: 'emoji', turn: turn, line: line, label: label, holdMs: holdMs}); });
         } else if (clip.beside) {
             clip.by = 'beside';
         } else if (anim) {
-            const lineLead = this.leadWith(anim, {via: at && at.via || 'line', turn: turn, line: line, holdMs: holdMs});
+            const lineLead = this.leadWith(anim, {via: at && at.via || 'line', turn: turn, line: line, label: label, holdMs: holdMs});
             clip.lead = lineLead.ready.then(how => { clip.by = how; });
         }
         return clip;
@@ -354,7 +354,8 @@ const methods = {
         if (tagged) words = tagged;
         const leadFrom = this.now(), token = this.lineToken = {};
         const holdMs = at && at.emoji ? emojiHoldMs(text) : 0;
-        const clip = this.lineClip(anim, at, token, holdMs);
+        const label = expression || at && at.emoji || undefined;
+        const clip = this.lineClip(anim, at, token, holdMs, label);
         return clip.lead.then(() => {
             if (!this.active) return;
             const started = this.now();
@@ -368,7 +369,7 @@ const methods = {
                 language: dutch ? 'nl' : 'en', text: String(text).slice(0, 300)});
             this.mark('first_speech');
             const call = this.callSpeech(speech, words, rules, dutch, at, {turn: turn, line: line});
-            if (clip.beside) this.playBesideLine(anim, {via: at.via || 'line', turn: turn, line: line, holdMs: holdMs},
+            if (clip.beside) this.playBesideLine(anim, {via: at.via || 'line', turn: turn, line: line, label: label, holdMs: holdMs},
                 () => this.active && this.lineToken === token).then(result => {
                 if (!result.played && this.active) this.log.write({kind: 'late_dropped', turn: turn, line: line, name: anim, tries: result.tries, result: result.result});
             });
