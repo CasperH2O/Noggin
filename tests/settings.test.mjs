@@ -82,7 +82,7 @@ test('read: no file or no key is no_key; defaults fill the rest; invalid stored 
     const c = settings.read(dir);
     assert.equal(c.apiKey, KEY); assert.equal(c.silenceSeconds, 30);
     assert.equal(c.realtimeModel, 'gpt-realtime-2.1', 'an invalid stored model falls back to the default');
-    assert.equal(c.greeting, '', 'an empty greeting means none');
+    assert.deepEqual(c.greeting, {en: [], nl: ['Hoi!'], fr: ['Salut !']}, 'an earlier empty greeting: none in its language (D225)');
     assert.deepEqual(settings.publicView(dir).problems, {realtimeModel: 'Letters, digits and . _ : - only.'});
     fs.writeFileSync(settings.file(dir), '{broken');
     assert.throws(() => settings.read(dir), /settings\.json/);
@@ -91,7 +91,7 @@ test('read: no file or no key is no_key; defaults fill the rest; invalid stored 
 
 test('update: all or nothing; stores only what differs from the default; null resets; mode 0600', () => {
     const dir = path.join(temp(), 'nested', 'noggin');
-    assert.deepEqual(settings.update(dir, {apiKey: KEY, silenceSeconds: 90, greeting: 'Hello there!'}), {ok: true, errors: {}});
+    assert.deepEqual(settings.update(dir, {apiKey: KEY, silenceSeconds: 90, greeting: {en: ['Hello there!']}}), {ok: true, errors: {}});
     assert.equal(fs.statSync(settings.file(dir)).mode & 0o777, 0o600);
     assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
     const bad = settings.update(dir, {silenceSeconds: 2, realtimeModel: 'gpt-x', nope: 1});
@@ -154,7 +154,7 @@ test('field checks: numbers, enums, sets, apps, urls, keys', () => {
     assert.ok(settings.check(f('apiBase'), 'ftp://x').error);
     assert.match(settings.schemaView().find(x => x.key === 'apiBase').help, /public or localhost/);
     assert.ok(settings.check(f('apiKey'), 'has space').error);
-    assert.ok(settings.check(f('greeting'), 'x'.repeat(201)).error);
+    assert.ok(settings.check(f('greeting'), {en: ['x'.repeat(201)]}).error);
 });
 
 test('public view: never the key, only whether one is set and a hint', () => {
@@ -372,7 +372,7 @@ test('load: settings.json read once, the values without the keys, the keys apart
     assert.equal(loaded.broken, null);
     assert.equal(settings.read(dir).lab, undefined);
     // A save keeps only known settings, and a removed one cannot be set.
-    assert.equal(settings.update(dir, {greeting: 'Hello'}).ok, true);
+    assert.equal(settings.update(dir, {greeting: {en: ['Hello']}}).ok, true);
     assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(settings.file(dir), 'utf8'))).sort(), ['apiKey', 'budgetWarnPercent', 'greeting', 'silenceSeconds']);
     assert.equal(settings.update(dir, {lab: 'timing'}).errors.lab, 'Unknown setting.');
     fs.writeFileSync(settings.file(dir), '{broken');
@@ -401,24 +401,63 @@ test('on the robot an API address on the home network is refused when saved (BEa
     assert.equal(settings.update(elsewhere, {apiBase: 'http://192.168.1.20:8080/v1'}).ok, true, 'a development checkout has no such guard');
 });
 
-test('language: English by default; the greeting and comeback line follow it while unchanged (D170)', () => {
+test('language: English by default; each language keeps its own greeting and comeback lines (D170, D225)', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noggin-lang-'));
     let view = settings.load(dir).config;
     assert.equal(view.language, 'en');
-    assert.equal(view.greeting, 'Hi!'); assert.equal(view.comebackLine, 'Anything else?');
-    assert.deepEqual(settings.update(dir, {language: 'nl'}), {ok: true, errors: {}});
-    view = settings.load(dir).config;
-    assert.equal(view.greeting, 'Hoi!'); assert.equal(view.comebackLine, 'Nog iets?');
-    // Saving the Dutch default stores nothing, so switching back gives the English one again.
-    settings.update(dir, {greeting: 'Hoi!'});
-    assert.equal(JSON.parse(fs.readFileSync(settings.file(dir), 'utf8')).greeting, undefined);
+    assert.deepEqual(view.greeting, {en: ['Hi!'], nl: ['Hoi!'], fr: ['Salut !']});
+    assert.deepEqual(view.comebackLine, {en: ['Anything else?'], nl: ['Nog iets?'], fr: ['Autre chose ?']});
+    // Dutch lines stay when the language changes; the default lines are not stored.
+    assert.deepEqual(settings.update(dir, {language: 'nl', greeting: {en: ['Hi!'], nl: ['Hallo allemaal', 'Hoi hoi'], fr: ['Salut !']}}), {ok: true, errors: {}});
+    assert.deepEqual(JSON.parse(fs.readFileSync(settings.file(dir), 'utf8')).greeting, {nl: ['Hallo allemaal', 'Hoi hoi']});
     settings.update(dir, {language: 'en'});
-    assert.equal(settings.load(dir).config.greeting, 'Hi!');
-    // An edited greeting is kept in both languages.
-    settings.update(dir, {greeting: 'Hallo allemaal'});
-    settings.update(dir, {language: 'nl'});
-    assert.equal(settings.load(dir).config.greeting, 'Hallo allemaal');
+    assert.deepEqual(settings.load(dir).config.greeting.nl, ['Hallo allemaal', 'Hoi hoi']);
+    // A change to one language keeps the others; empty rows are no lines; an empty list is no greeting.
+    settings.update(dir, {greeting: {en: ['Hello', '  ', '']}});
+    assert.deepEqual(settings.load(dir).config.greeting, {en: ['Hello'], nl: ['Hallo allemaal', 'Hoi hoi'], fr: ['Salut !']});
+    settings.update(dir, {greeting: {fr: []}});
+    assert.deepEqual(settings.load(dir).config.greeting.fr, []);
+    // Back to the default per language, or for all with null.
+    settings.update(dir, {greeting: {en: ['Hi!']}});
+    assert.deepEqual(JSON.parse(fs.readFileSync(settings.file(dir), 'utf8')).greeting, {nl: ['Hallo allemaal', 'Hoi hoi'], fr: []});
+    settings.update(dir, {greeting: null});
+    assert.equal(JSON.parse(fs.readFileSync(settings.file(dir), 'utf8')).greeting, undefined);
     assert.equal(settings.update(dir, {language: 'de'}).ok, false, 'only English, Dutch or French');
+});
+
+test('greeting lines: at most 10 per language of 200 characters, known languages, text only (D225)', () => {
+    const f = settings.SCHEMA.find(x => x.key === 'greeting');
+    assert.deepEqual(settings.check(f, {nl: Array(10).fill('Hoi')}).value, {nl: Array(10).fill('Hoi')});
+    assert.match(settings.check(f, {nl: Array(11).fill('Hoi')}).error, /At most 10 lines/);
+    assert.match(settings.check(f, {de: ['Hallo']}).error, /Unknown language: de/);
+    assert.ok(settings.check(f, {en: 'Hi'}).error);
+    assert.ok(settings.check(f, {en: [3]}).error);
+    assert.ok(settings.check(f, 'Hi').error, 'the page sends lines per language');
+    assert.equal(settings.schemaView().find(x => x.key === 'comebackLine').max, 10, 'the page knows the cap');
+});
+
+test('greeting from an earlier version: its one line moves to the language saved with it, and stays there when the language changes (D225)', () => {
+    const dir = temp();
+    fs.writeFileSync(settings.file(dir), JSON.stringify({apiKey: KEY, language: 'nl', greeting: 'Hallo vriend', comebackLine: ''}));
+    let config = settings.read(dir);
+    assert.deepEqual(config.greeting, {en: ['Hi!'], nl: ['Hallo vriend'], fr: ['Salut !']});
+    assert.deepEqual(config.comebackLine, {en: ['Anything else?'], nl: [], fr: ['Autre chose ?']}, 'none stays none');
+    assert.deepEqual(settings.load(dir).problems, {});
+    // A save of another setting that changes the language moves it first.
+    assert.equal(settings.update(dir, {language: 'fr'}).ok, true);
+    const raw = JSON.parse(fs.readFileSync(settings.file(dir), 'utf8'));
+    assert.deepEqual(raw.greeting, {nl: ['Hallo vriend']}); assert.deepEqual(raw.comebackLine, {nl: []});
+    config = settings.read(dir);
+    assert.deepEqual(config.greeting.fr, ['Salut !']); assert.deepEqual(config.greeting.nl, ['Hallo vriend']);
+    // A hand-edited entry that is no list of a known language is dropped at the next save, so the lines work again.
+    fs.writeFileSync(settings.file(dir), JSON.stringify({apiKey: KEY, greeting: {de: ['Hallo'], en: 'Hi', 0: 'x', nl: ['Hoi daar']}}));
+    assert.match(settings.load(dir).problems.greeting, /^Unknown language/);
+    assert.equal(settings.update(dir, {greeting: {fr: ['Coucou !']}}).ok, true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(settings.file(dir), 'utf8')).greeting, {nl: ['Hoi daar'], fr: ['Coucou !']});
+    assert.deepEqual(settings.load(dir).problems, {});
+    // Without a saved language, it was English.
+    fs.writeFileSync(settings.file(dir), JSON.stringify({apiKey: KEY, greeting: 'Hey you'}));
+    assert.deepEqual(settings.read(dir).greeting.en, ['Hey you']);
 });
 
 test('localSkills: a list saved with a switch per timer tool is read as the timers switch, without a problem (D185)', () => {

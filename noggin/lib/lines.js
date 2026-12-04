@@ -120,11 +120,23 @@ function say(key, language, random) {
     if (!Array.isArray(value)) return value === undefined ? '' : value;
     return value[Math.min(value.length - 1, Math.floor((random || Math.random)() * value.length))];
 }
-// The greeting and comeback line follow the language when they were not edited (D170): a Dutch or
-// French default heard in an English conversation (its voice not ready) becomes the English one.
-function firstLine(key, value, language) {
-    const lang = known(language);
-    return LANGUAGES.some(other => other !== lang && LINES[other][key] === value) ? LINES[lang][key] : value;
+// The default greeting or comeback line of every language, as the settings keep them: {en: ['Hi!'], ...}.
+function firstLines(key) {
+    const out = {};
+    LANGUAGES.forEach(language => { out[language] = [LINES[language][key]]; });
+    return out;
+}
+// One of the greeting or comeback lines (`key`) at random, not the one picked last time when there
+// is another (D225); '' for an empty list (no line). The last pick is kept while the skill runs.
+const lastPicked = {};
+function pickLine(key, list, random) {
+    const all = Array.isArray(list) ? list : [];
+    const fresh = all.filter(line => line !== lastPicked[key]);
+    const from = fresh.length ? fresh : all;
+    if (!from.length) return '';
+    const line = from[Math.min(from.length - 1, Math.floor((random || Math.random)() * from.length))];
+    lastPicked[key] = line;
+    return line;
 }
 
-module.exports = {LINES, say, firstLine};
+module.exports = {LINES, LANGUAGES, say, firstLines, pickLine};

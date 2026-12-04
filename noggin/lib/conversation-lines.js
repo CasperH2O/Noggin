@@ -158,7 +158,7 @@ const methods = {
     },
     // Move finished text from the reply into the speech queue. The reply's language label comes
     // first and is never said; without one, or with a language this conversation has no voice
-    // for, the reply is in the conversation's language (D171, D220).
+    // for (one it did not start in), the reply is in the conversation's language (D171, D220, D227).
     pump() {
         const turn = this.turn;
         if (!this.active || !turn || turn.skipped) return;
@@ -166,7 +166,8 @@ const methods = {
         if (turn.language === undefined) {
             const label = voice.readLabel(turn.text, turn.done);
             if (!label) return;
-            const ours = label.language === 'en' || label.language === this.voice.language;
+            // The language the conversation started in, with its voice (D227).
+            const ours = label.language === 'en' || label.language === this.config.language && !this.voiceMissing;
             turn.language = ours ? label.language : this.language;
             turn.start = turn.sent = label.length;
         }

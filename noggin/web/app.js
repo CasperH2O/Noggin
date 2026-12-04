@@ -113,7 +113,7 @@
         const saved = state.values[field.key];
         if (value === null ? same(saved, field.default) : same(value, saved)) delete pending[field.key];
         else pending[field.key] = value;
-        if (field.key === 'language') refreshVoiceNotes();
+        if (field.key === 'language') { refreshVoiceNotes(); refreshLineLists(); }
         updateSaveBar();
     }
     function updateSaveBar() {
@@ -283,6 +283,8 @@
         }
         case 'map':
             return mapControl(field);
+        case 'lines':
+            return linesControl(field);
         default: {
             const input = el('input', {type: field.type === 'url' ? 'url' : 'text', value: value === null ? '' : value, maxlength: field.max || 200,
                 autocomplete: 'off', spellcheck: 'false', 'aria-label': field.label, oninput: () => setValue(field, input.value)});
@@ -391,6 +393,54 @@
         redrawApps = () => { if (rows.isConnected) draw(); };
         draw();
         return rows;
+    }
+
+    // Greetings and comeback lines: the rows of the language picked above, which follow the Language
+    // dropdown before it is saved; each language keeps its own (D225).
+    const LANGUAGE_NAMES = {en: 'English', nl: 'Dutch', fr: 'French'};
+    function linesControl(field) {
+        const box = el('div', {class: 'map-rows'});
+        const language = current('language') || 'en';
+        const all = current(field.key) || {};
+        const list = (all[language] || field.default[language] || []).slice();
+        let reset = null;
+        function commit() {
+            const next = Object.assign({}, all);
+            next[language] = list.slice();
+            setValue(field, next);
+            if (reset) reset.hidden = same(list, field.default[language]);
+        }
+        // A new empty row, ready to type in.
+        function addLine() {
+            list.push('');
+            draw();
+            const inputs = box.querySelectorAll('input');
+            inputs[inputs.length - 1].focus();
+        }
+        function draw() {
+            box.replaceChildren(el('div', {class: 'field-help', text: LANGUAGE_NAMES[language] + ' lines'}));
+            list.forEach((line, i) => {
+                const input = el('input', {type: 'text', value: line, maxlength: field.lineMax || 200, autocomplete: 'off', spellcheck: 'true',
+                    'aria-label': field.label + ' ' + (i + 1), oninput: () => { list[i] = input.value; commit(); }});
+                box.appendChild(el('div', {class: 'map-row'}, [input,
+                    el('button', {class: 'btn btn-flat-danger', type: 'button', text: 'Remove', onclick: () => { list.splice(i, 1); commit(); draw(); }})]));
+            });
+            if (!list.length) box.appendChild(el('div', {class: 'field-help', text: field.none}));
+            reset = el('button', {class: 'btn btn-flat', type: 'button', text: 'Reset to default', hidden: same(list, field.default[language]),
+                onclick: () => { list.splice(0, list.length, ...field.default[language]); commit(); draw(); }});
+            box.appendChild(el('div', {class: 'map-row'}, [
+                el('button', {class: 'btn btn-flat', type: 'button', text: 'Add line', disabled: list.length >= field.max, onclick: addLine}),
+                reset]));
+            if (list.length >= field.max) box.appendChild(el('div', {class: 'field-help cap-note', text: 'At most ' + field.max + ' lines per language.'}));
+        }
+        draw();
+        return box;
+    }
+    function refreshLineLists() {
+        state.schema.filter(field => field.type === 'lines').forEach(field => {
+            const row = document.querySelector('[data-key="' + field.key + '"] .field-control');
+            if (row) row.replaceChildren(linesControl(field));
+        });
     }
 
     function fieldRow(field) {

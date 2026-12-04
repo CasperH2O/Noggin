@@ -2,7 +2,8 @@
 // Noggin: Dutch through the Dutch Voice skill (D169-D174).
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {catalog, ttsText, realtime, settings, sleep, harness, untilListening, listening, youSay, reply, callReply, fakeActions, until, danceOutput, dutchVoice, deltas} from './helpers/conversation.mjs';
+import path from 'node:path';
+import {catalog, ttsText, realtime, settings, sleep, harness, untilListening, listening, youSay, reply, callReply, fakeActions, until, danceOutput, dutchVoice, deltas, source, require} from './helpers/conversation.mjs';
 
 // ---- Dutch through the Dutch Voice skill (D169-D174) ----
 test('Dutch: a reply labelled [nl] is said through the Dutch voice, label never said, Noggin\'s emoji at the Dutch word (D176); the log keeps the language', async () => {
@@ -89,18 +90,18 @@ test('a reply that is only a leaked [commentary] before a tool call leaves nothi
     await ended;
 });
 
-test('Dutch asked for but the Dutch voice not ready: English from the start, the unedited greeting in English, and Jibo says why once', async () => {
+test('Dutch asked for but the Dutch voice not ready: English from the start, an English greeting, and Jibo says why once (D225)', async () => {
     dutchVoice({ready: false});
     try {
-        const h = await listening({config: {language: 'nl', greeting: 'Hoi!'}});
+        const h = await listening({config: {language: 'nl', greeting: {en: ['Hi!'], nl: ['Hoi!'], fr: ['Salut !']}}});
         assert.equal(h.talk.language, 'en');
         assert.equal(h.said[0], 'Hi!');
         assert.match(h.said[1], /My Dutch voice isn't ready/);
         assert.equal(h.logs.find(e => e.kind === 'session').dutch_missing, 'not_ready');
         h.talk.close('test');
     } finally { delete global.dutchVoiceService; }
-    const h2 = await listening({config: {language: 'nl', greeting: 'Hallo allemaal'}});
-    assert.equal(h2.said[0], 'Hallo allemaal', 'an edited greeting is said as written');
+    const h2 = await listening({config: {language: 'nl', greeting: {en: ['Hello all'], nl: ['Hallo allemaal'], fr: []}}});
+    assert.equal(h2.said[0], 'Hello all', 'one of the English greetings, never Dutch words in the English voice');
     assert.equal(h2.logs.find(e => e.kind === 'session').dutch_missing, 'missing');
     h2.talk.close('test');
 });
@@ -266,3 +267,31 @@ test('line counts hold only lines that were said (D171)', async () => {
     } finally { delete global.dutchVoiceService; }
 });
 
+
+test('greeting and comeback lines: one of the conversation language\'s own lines at random, not the same twice in a row; an empty list says none (D225)', async () => {
+    const lines = require(path.join(source, 'noggin/lib/lines.js'));
+    const v = dutchVoice();
+    try {
+        const greeting = {en: ['Hi!'], nl: ['Hoi!', 'Hallo daar!', 'Daar ben je!'], fr: ['Salut !']};
+        const said = [];
+        for (let i = 0; i < 6; i++) {
+            const h = await listening({config: {language: 'nl', greeting}, random: () => 0});
+            said.push(h.said[0]);
+            h.talk.close('test');
+        }
+        assert.ok(said.every(line => greeting.nl.includes(line)), said.join('|'));
+        assert.ok(said.every((line, i) => i === 0 || line !== said[i - 1]), 'never twice in a row: ' + said.join('|'));
+        const back = await listening({config: {language: 'nl', greeting, comebackLine: {en: ['Anything else?'], nl: ['Nog iets?', 'Waar waren we?'], fr: []}},
+            resume: {pairs: [], tool: 'get_time', said: ''}});
+        assert.ok(['Nog iets?', 'Waar waren we?'].includes(back.said[0]), back.said[0]);
+        back.talk.close('test');
+        const none = await listening({config: {language: 'nl', greeting: {en: ['Hi!'], nl: [], fr: []}}});
+        assert.equal(v.calls.length, 7, 'no greeting said for an empty list');
+        none.talk.close('test');
+    } finally { delete global.dutchVoiceService; }
+    assert.equal(lines.pickLine('t', ['a'], () => 0), 'a');
+    assert.equal(lines.pickLine('t', ['a'], () => 0), 'a', 'one line is said every time');
+    assert.equal(lines.pickLine('t', ['a', 'b'], () => 0), 'b');
+    assert.equal(lines.pickLine('t', [], () => 0), '');
+    assert.equal(lines.pickLine('t', undefined, () => 0), '');
+});

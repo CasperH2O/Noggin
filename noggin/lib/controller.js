@@ -204,12 +204,12 @@ class Conversation {
         return hotword.then(result => { this.mark('hotword'); this.boot.hotword = result; });
     }
     // The first line is fixed text: Jibo says it as soon as his eye shows, while OpenAI connects.
-    // That is the greeting, or, back from the clock, the comeback line ("Anything else?").
-    // Dutch or French asked for but not possible: the unedited "Hoi!" or "Salut !" becomes "Hi!";
-    // anything else as written (D170).
+    // That is a greeting, or, back from the clock, a comeback line ("Anything else?"): one of the
+    // lines of the language Jibo speaks, so English ones when the Dutch or French voice is missing (D225).
     firstLineText() {
-        const written = (this.resume ? this.config.comebackLine : this.config.greeting) || '';
-        return this.voiceMissing ? lines.firstLine(this.resume ? 'comeback' : 'greeting', written, this.language) : written;
+        const key = this.resume ? 'comeback' : 'greeting';
+        const own = (this.resume ? this.config.comebackLine : this.config.greeting) || {};
+        return lines.pickLine(key, own[this.language], this.random);
     }
     sayFirstLine(first) {
         if (!this.active) return;

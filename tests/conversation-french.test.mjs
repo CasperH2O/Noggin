@@ -65,10 +65,10 @@ test('French: [en] goes to the English voice, no label to French, a split label 
     } finally { cleanUp(); }
 });
 
-test('French asked for but French Voice not ready or missing: English from the start, the unedited greeting in English, and Jibo says why once; Dutch Voice is no stand-in', async () => {
+test('French asked for but French Voice not ready or missing: English from the start, an English greeting, and Jibo says why once; Dutch Voice is no stand-in (D225)', async () => {
     frenchVoice({ready: false});
     try {
-        const h = await listening({config: {language: 'fr', greeting: 'Salut !'}});
+        const h = await listening({config: {language: 'fr', greeting: {en: ['Hi!'], nl: ['Hoi!'], fr: ['Salut !']}}});
         assert.equal(h.talk.language, 'en');
         assert.equal(h.said[0], 'Hi!');
         assert.equal(h.said[1], "My French voice isn't ready, so let's talk in English for now.");
@@ -77,8 +77,8 @@ test('French asked for but French Voice not ready or missing: English from the s
     } finally { cleanUp(); }
     const nl = dutchVoice();
     try {
-        const h2 = await listening({config: {language: 'fr', greeting: 'Autre salut', comebackLine: 'Autre chose ?'}});
-        assert.equal(h2.said[0], 'Autre salut', 'an edited greeting is said as written');
+        const h2 = await listening({config: {language: 'fr', greeting: {en: ['Hello you'], nl: [], fr: ['Autre salut']}}});
+        assert.equal(h2.said[0], 'Hello you', 'the English list');
         assert.match(h2.said[1], /My French voice isn't ready/);
         const session = h2.logs.find(e => e.kind === 'session');
         assert.equal(session.french_missing, 'missing');
@@ -218,20 +218,19 @@ test('French instructions ask for [fr] or [en] on every reply and French words f
     assert.match(realtime.forConfig(config, p, null, 'en'), /You understand English and Dutch; always answer in English\./, 'Dutch as before');
 });
 
-test('settings: French is a language; greeting, comeback line and transcription languages follow it while unchanged', () => {
+test('settings: French is a language with its own greeting and comeback line; transcription languages follow it while unchanged', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noggin-fr-'));
     assert.deepEqual(settings.update(dir, {language: 'fr'}), {ok: true, errors: {}});
     let config = settings.load(dir).config;
-    assert.equal(config.greeting, 'Salut !'); assert.equal(config.comebackLine, 'Autre chose ?');
+    assert.deepEqual(config.greeting.fr, ['Salut !']); assert.deepEqual(config.comebackLine.fr, ['Autre chose ?']);
     assert.deepEqual(config.transcribeLanguages, ['en', 'fr']);
     assert.deepEqual(realtime.transcription(config).languages, ['en', 'fr'], 'the hint sent to the transcription model');
     // Saving French defaults stores nothing, so they keep following the language.
-    settings.update(dir, {greeting: 'Salut !', transcribeLanguages: ['fr', 'en']});
+    settings.update(dir, {greeting: {fr: ['Salut !']}, transcribeLanguages: ['fr', 'en']});
     const stored = JSON.parse(fs.readFileSync(settings.file(dir), 'utf8'));
     assert.equal(stored.greeting, undefined); assert.equal(stored.transcribeLanguages, undefined);
     settings.update(dir, {language: 'nl'});
     config = settings.load(dir).config;
-    assert.equal(config.greeting, 'Hoi!');
     assert.deepEqual(config.transcribeLanguages, ['en', 'nl'], 'Dutch as before');
     settings.update(dir, {language: 'en'});
     assert.deepEqual(settings.load(dir).config.transcribeLanguages, ['en', 'nl'], 'English as before');
@@ -248,8 +247,7 @@ test('French lines: one for every Dutch line, plain words only, and the English 
     }
     assert.equal(lines.say('voiceMissing.fr', 'en'), "My French voice isn't ready, so let's talk in English for now.");
     assert.equal(lines.say('voiceFailed.nl', 'en'), "Sorry, my Dutch voice isn't working right now. Let's go on in English.", 'Dutch as before');
-    assert.equal(lines.firstLine('greeting', 'Salut !', 'en'), 'Hi!', 'an unedited French greeting in an English conversation');
-    assert.equal(lines.firstLine('greeting', 'Hoi!', 'en'), 'Hi!');
+    assert.deepEqual(lines.firstLines('greeting'), {en: ['Hi!'], nl: ['Hoi!'], fr: ['Salut !']});
 });
 
 test('emojiFor in French: French words show the same pictures, with plurals, elisions and accents; words with another meaning show none', () => {
@@ -275,4 +273,19 @@ test('emojiFor in French: French words show the same pictures, with plurals, eli
     }
     for (const word of Object.keys(terms.CANCEL)) assert.ok(terms.TERMS[word], word + ' has cancel words and a picture');
     for (const word of terms.NOT) assert.match(word, /^[a-z]+$/, word);
+});
+
+test('French Voice missing at the start: a [fr] label means English, the conversation\'s language, never a refusal (D227)', async () => {
+    const v = frenchVoice({ready: false});
+    try {
+        const h = await listening({config: {language: 'fr', greeting: ''}});
+        youSay(h, 'Count in French');
+        reply(h, 'r1', '[fr] Un, deux.');
+        await untilListening(h);
+        assert.equal(h.said.at(-1), 'Un, deux.');
+        assert.equal(v.calls.length, 0);
+        assert.ok(!h.logs.some(e => e.kind === 'french_refused'));
+        assert.ok(!h.said.some(t => /isn't working/.test(t)));
+        h.talk.close('test');
+    } finally { cleanUp(); }
 });

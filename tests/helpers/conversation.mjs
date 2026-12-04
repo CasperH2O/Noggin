@@ -74,6 +74,10 @@ function harness(over = {}) {
     // so a test sees which clip played without waiting for one.
     const config = Object.assign({}, DEFAULTS, {apiKey: 'sk-test', silenceSeconds: 0.6, transcriptWaitMs: 120, echoTailMs: 10, expressionWaitMs: 60, greeting: 'Hi!', greetingExpression: 'none',
         emoji: false}, over.config || {});
+    // A greeting or comeback line given as one string: that line in every language.
+    for (const key of ['greeting', 'comebackLine']) {
+        if (typeof config[key] === 'string') config[key] = {en: config[key] ? [config[key]] : [], nl: config[key] ? [config[key]] : [], fr: config[key] ? [config[key]] : []};
+    }
     const classify = over.classify || ((person, line) => Promise.resolve({label: /dog|puppy/i.test(line) ? 'happy' : 'none', ms: 5}));
     const talk = new Conversation({jibo, config, instructions: 'be Jibo', sessionNote: over.note, connect, classify, diagnose: over.diagnose, notice: over.notice,
         mic: over.mic || {start: f => { onBlock = f; starts++; return Promise.resolve(); }, stop: () => { onBlock = null; }, label: 'arecord default', rate: 48000, kind: 'arecord'},

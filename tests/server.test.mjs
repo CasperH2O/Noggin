@@ -85,20 +85,20 @@ test('GET /api/settings: whether Dutch Voice and French Voice can speak, looked 
 test('POST /api/settings saves values and persona together, or nothing on any error', async () => {
     const r = await running();
     try {
-        let res = await r.call('POST', '/api/settings', {values: {apiKey: KEY, greeting: 'Hello!'}, persona: {soul: 'You are a pirate robot.'}});
+        let res = await r.call('POST', '/api/settings', {values: {apiKey: KEY, greeting: {en: ['Hello!']}}, persona: {soul: 'You are a pirate robot.'}});
         assert.equal(res.status, 200);
         const state = await res.json();
-        assert.equal(state.ok, true); assert.equal(state.values.greeting, 'Hello!'); assert.equal(state.persona.edited.soul, true);
+        assert.equal(state.ok, true); assert.deepEqual(state.values.greeting.en, ['Hello!']); assert.equal(state.persona.edited.soul, true);
         assert.equal(settings.read(r.dir).apiKey, KEY);
-        res = await r.call('POST', '/api/settings', {values: {greeting: 'Bye!', silenceSeconds: 1}, persona: {identity: 'x'.repeat(9000)}});
+        res = await r.call('POST', '/api/settings', {values: {greeting: {en: ['Bye!']}, silenceSeconds: 1}, persona: {identity: 'x'.repeat(9000)}});
         assert.equal(res.status, 400);
         const errors = (await res.json()).errors;
         assert.ok(errors.values.silenceSeconds && errors.persona.identity);
-        assert.equal(settings.read(r.dir).greeting, 'Hello!', 'nothing saved');
+        assert.deepEqual(settings.read(r.dir).greeting.en, ['Hello!'], 'nothing saved');
         assert.equal(settings.persona(r.dir).edited.identity, false);
         res = await r.call('POST', '/api/settings', {values: {greeting: null}, persona: {soul: null}});
         const reset = await res.json();
-        assert.equal(reset.values.greeting, 'Hi!'); assert.equal(reset.persona.edited.soul, false);
+        assert.deepEqual(reset.values.greeting.en, ['Hi!']); assert.equal(reset.persona.edited.soul, false);
         assert.ok(r.logs.some(l => /settings saved: greeting/.test(l) && !l.includes(KEY)));
     } finally { await r.stop(); }
 });
@@ -129,7 +129,7 @@ test('a new API address needs the key again in the same save; OpenAI\'s own addr
         assert.equal(settings.read(r.dir).apiBase, 'https://api.openai.com/v1', 'nothing saved');
         res = await r.call('POST', '/api/settings', {values: {apiBase: 'http://192.168.1.50:9000/v1', apiKey: 'sk-proxy-0123456789abcdef'}});
         assert.equal(res.status, 200);
-        res = await r.call('POST', '/api/settings', {values: {greeting: 'Hey!'}});
+        res = await r.call('POST', '/api/settings', {values: {greeting: {en: ['Hey!']}}});
         assert.equal(res.status, 200, 'other saves need no key');
         res = await r.call('POST', '/api/settings', {values: {apiBase: null}});
         assert.equal(res.status, 200, 'back to the default address');

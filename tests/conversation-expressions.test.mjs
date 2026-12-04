@@ -489,7 +489,7 @@ test('a conversation that closes before the eye view shows never starts the warm
 test('the greeting smiles with the eye only (no body movement), outside the classifier\'s choices', async () => {
     const h = await listening({config: {greetingExpression: DEFAULTS.greetingExpression}});
     assert.equal(h.said[0], 'Hi!'); assert.deepEqual(clips(h), ['eye_happy_00@null']);
-    assert.equal(DEFAULTS.greeting, 'Hi!');
+    assert.deepEqual(DEFAULTS.greeting.en, ['Hi!']);
     assert.ok(!labels.choices('line').some(c => c.value === 'smile'));
     h.talk.close();
 });

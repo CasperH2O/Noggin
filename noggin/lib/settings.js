@@ -31,9 +31,20 @@ function localOptions() {
     return Object.keys(actions.LOCAL).map(name => ({value: name, label: actions.LOCAL[name].label}));
 }
 
+const LINES_MAX = 10;
+// An earlier version kept one greeting or comeback line for every language: it becomes the list of
+// the language saved with it; '' (none) an empty list (D225).
+function oneLine(value, raw) {
+    if (typeof value !== 'string') return value;
+    const language = raw && lines.LANGUAGES.indexOf(raw.language) >= 0 ? raw.language : 'en';
+    const out = {};
+    out[language] = value.trim() ? [value] : [];
+    return out;
+}
+
 // group: the page section; tab: the page tab. advanced: folded away under Advanced.
-// upgrade: a function that rewrites a stored value from an earlier version before it is checked.
-// empty: '' is a real value (no greeting), not "use the default".
+// upgrade(value, raw): rewrites a stored value from an earlier version before it is checked.
+// type 'lines': a list of lines per language, `max` lines of at most `lineMax` characters each (D225).
 const SCHEMA = [
     {key: 'apiKey', type: 'secret', default: '', tab: 'brain', group: 'OpenAI', label: 'API key',
         help: 'Your OpenAI API key. It stays on Jibo and is never shown again.'},
@@ -78,12 +89,14 @@ const SCHEMA = [
     {key: 'language', type: 'enum', default: 'en', tab: 'behaviour', group: 'Conversation', label: 'Language',
         help: 'The language Jibo speaks in a conversation. Dutch needs the Dutch Voice skill from the store, French the French Voice skill. In Dutch or French, Jibo answers a person who speaks English in English.',
         options: [{value: 'en', label: 'English'}, {value: 'nl', label: 'Dutch (Nederlands)'}, {value: 'fr', label: 'French (Français)'}]},
-    {key: 'greeting', type: 'text', max: 200, empty: true, default: lines.LINES.en.greeting, defaults: {nl: lines.LINES.nl.greeting, fr: lines.LINES.fr.greeting}, tab: 'behaviour', group: 'Conversation', label: 'Greeting',
-        help: 'Said as soon as Noggin opens. Empty: none. Unchanged, it follows the language.'},
+    {key: 'greeting', type: 'lines', max: LINES_MAX, lineMax: 200, default: lines.firstLines('greeting'), upgrade: oneLine, tab: 'behaviour', group: 'Conversation', label: 'Greeting',
+        help: 'Said as soon as Noggin opens: one of these at random, not the same one twice in a row. Each language keeps its own. None: no greeting.',
+        none: 'No greeting in this language.'},
     {key: 'greetingExpression', type: 'enum', default: 'smile', tab: 'behaviour', group: 'Conversation', label: 'Greeting expression',
         help: 'Smile is quick and eye only.', options: greetingExpressions},
-    {key: 'comebackLine', type: 'text', max: 200, empty: true, default: lines.LINES.en.comeback, defaults: {nl: lines.LINES.nl.comeback, fr: lines.LINES.fr.comeback}, tab: 'behaviour', group: 'Conversation', label: 'Coming back',
-        help: 'Said when Noggin comes back after another skill. Empty: the model says something. Unchanged, it follows the language.'},
+    {key: 'comebackLine', type: 'lines', max: LINES_MAX, lineMax: 200, default: lines.firstLines('comeback'), upgrade: oneLine, tab: 'behaviour', group: 'Conversation', label: 'Coming back',
+        help: 'Said when Noggin comes back after another skill: one of these at random, not the same one twice in a row. Each language keeps its own. None: the model says something.',
+        none: 'No line in this language: the model says something.'},
     // Notes to the model about whom Jibo recognises by face (lib/presence.js, D145).
     {key: 'presence', type: 'bool', default: true, tab: 'behaviour', group: 'Conversation', label: 'Tell Noggin who Jibo sees',
         help: 'When Jibo recognises someone of his family by face, their name goes to OpenAI as a note, so he can greet them by name. Off: no names leave Jibo.'},
@@ -188,8 +201,8 @@ function check(field, value) {
     case 'text':
     case 'model':
         if (typeof value !== 'string') return fail('Text, please.');
-        if (value === '' && !field.empty) return fail('This cannot be empty.');
-        if (field.pattern && value !== '' && !field.pattern.test(value)) return fail('Letters, digits and . _ : - only.');
+        if (value === '') return fail('This cannot be empty.');
+        if (field.pattern && !field.pattern.test(value)) return fail('Letters, digits and . _ : - only.');
         if (value.length > (field.max || 200)) return fail('At most ' + (field.max || 200) + ' characters.');
         return {value: value};
     case 'number': {
@@ -214,6 +227,21 @@ function check(field, value) {
         const unknown = names.filter(name => !known.some(o => o.value === name))[0];
         if (unknown) return fail('Unknown: ' + unknown + '.');
         return {value: known.filter(o => names.indexOf(o.value) >= 0).map(o => o.value)};
+    }
+    case 'lines': {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return fail('Lines per language, please.');
+        const out = {}, languages = Object.keys(value);
+        for (let i = 0; i < languages.length; i++) {
+            const language = languages[i], list = value[language];
+            if (!Object.prototype.hasOwnProperty.call(field.default, language)) return fail('Unknown language: ' + language + '.');
+            if (!Array.isArray(list) || list.some(line => typeof line !== 'string')) return fail('Lines of text, please.');
+            // An empty row on the page is no line.
+            const kept = list.map(line => line.trim()).filter(line => line);
+            if (kept.length > field.max) return fail('At most ' + field.max + ' lines per language.');
+            if (kept.some(line => line.length > field.lineMax)) return fail('At most ' + field.lineMax + ' characters per line.');
+            out[language] = kept;
+        }
+        return {value: out};
     }
     case 'map': {
         if (!value || typeof value !== 'object' || Array.isArray(value)) return fail('Name and package pairs, please.');
@@ -285,8 +313,8 @@ function effective(raw) {
     // `language` first: the defaults of other fields follow it, on any tab (D170, D220).
     const fields = [BY_KEY.language].concat(SCHEMA.filter(field => field.key !== 'language'));
     fields.forEach(field => {
-        const value = field.upgrade ? field.upgrade(raw[field.key]) : raw[field.key];
-        const unset = value === undefined || value === null || (value === '' && !field.empty);
+        const value = field.upgrade ? field.upgrade(raw[field.key], raw) : raw[field.key];
+        const unset = value === undefined || value === null || value === '';
         const fallback = defaultFor(field, config.language);
         if (unset) { config[field.key] = fallback; return; }
         const over = overCap(field, value);
@@ -298,9 +326,26 @@ function effective(raw) {
         }
         const result = check(field, value);
         if (result.error) { problems[field.key] = result.error; config[field.key] = fallback; }
-        else config[field.key] = result.value;
+        // A language without its own lines has the default ones.
+        else config[field.key] = field.type === 'lines' ? Object.assign({}, field.default, result.value) : result.value;
     });
     return {config: config, problems: problems};
+}
+
+// What to store for a `lines` field after a change: the stored lists with the change laid over them,
+// or null when nothing differs from the defaults (D225).
+function mergeLines(field, stored, change) {
+    const own = {};
+    // A stored entry that is not a list of a known language (a hand edit) is dropped.
+    Object.keys(field.default).forEach(language => {
+        if (stored && Array.isArray(stored[language])) own[language] = stored[language];
+    });
+    Object.assign(own, change);
+    // Lines equal to a language's default are not stored, so they follow the default.
+    Object.keys(own).forEach(language => {
+        if (JSON.stringify(own[language]) === JSON.stringify(field.default[language])) delete own[language];
+    });
+    return Object.keys(own).length ? own : null;
 }
 
 // The settings a conversation uses. Throws Error('no_key') without a key.
@@ -322,7 +367,8 @@ function update(dir, patch, options) {
     let raw;
     try { raw = stored(dir); } catch (_) { raw = {}; }
     const next = {};
-    Object.keys(raw).forEach(k => { if (BY_KEY[k]) next[k] = raw[k]; });
+    // A greeting kept by an earlier version is moved to its language now, before `language` changes (D225).
+    Object.keys(raw).forEach(k => { if (BY_KEY[k]) next[k] = BY_KEY[k].type === 'lines' ? oneLine(raw[k], raw) : raw[k]; });
     // A value equal to the default of the language being saved is not stored, so it keeps following it.
     const language = Object.prototype.hasOwnProperty.call(patch, 'language') ? patch.language || 'en' : next.language || 'en';
     Object.keys(patch).forEach(key => {
@@ -335,7 +381,10 @@ function update(dir, patch, options) {
             errors[key] = 'On Jibo this must be a public address or localhost, not a device on the home network.';
             return;
         }
-        if (JSON.stringify(result.value) === JSON.stringify(defaultFor(field, language))) delete next[key];
+        if (field.type === 'lines') {
+            const own = mergeLines(field, next[key], result.value);
+            if (own) next[key] = own; else delete next[key];
+        } else if (JSON.stringify(result.value) === JSON.stringify(defaultFor(field, language))) delete next[key];
         else next[key] = result.value;
     });
     if (Object.keys(errors).length) return {ok: false, errors: errors};
