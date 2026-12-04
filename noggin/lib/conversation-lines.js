@@ -24,7 +24,8 @@ const SPEAK_MS_PER_CHAR = 120;
 const RECENT_ANIMS = 5;   // a mood's animation is not repeated within this many expressions
 // A hold on the microphone (a reaction that moves the body) never lasts longer than this (D90).
 const HOLD_MAX_MS = 3000;
-const DUTCH_LIMIT_EXTRA_MS = 2000;
+// A voice skill's own limit is a little longer, so Noggin's own limit ends a slow line first.
+const VOICE_LIMIT_EXTRA_MS = 2000;
 
 const methods = {
     // An eye emoji for a word in Jibo's line, in the line's language: at most one per
@@ -156,7 +157,8 @@ const methods = {
         else if (result.error) this.log.write({kind: 'classifier_error', api: result.api || null, status: result.status || null, error: String(result.error).slice(0, 300)});
     },
     // Move finished text from the reply into the speech queue. The reply's language label comes
-    // first and is never said; without one the reply is in the conversation's language (D171).
+    // first and is never said; without one, or with a language this conversation has no voice
+    // for, the reply is in the conversation's language (D171, D220).
     pump() {
         const turn = this.turn;
         if (!this.active || !turn || turn.skipped) return;
@@ -164,7 +166,8 @@ const methods = {
         if (turn.language === undefined) {
             const label = voice.readLabel(turn.text, turn.done);
             if (!label) return;
-            turn.language = label.language || this.language;
+            const ours = label.language === 'en' || label.language === this.voice.language;
+            turn.language = ours ? label.language : this.language;
             turn.start = turn.sent = label.length;
         }
         if (!turn.lines) {
@@ -302,8 +305,8 @@ const methods = {
         // at.anim: an emoji by name instead of an expression label.
         const anim = at && at.anim ? at.anim : this.choose(expression, at && at.size);
         // The line's language: its own (a reply's label), else the conversation's (D171).
-        const dutch = (at && at.language || this.language) === 'nl';
-        return chain.then(() => this.sayWords(speech, text, expression, anim, dutch, at)).catch(() => {}).then(() => this.sayEnglishNow()).then(() => {
+        const language = at && at.language || this.language;
+        return chain.then(() => this.sayWords(speech, text, expression, anim, language, at)).catch(() => {}).then(() => this.sayEnglishNow()).then(() => {
             this.speaking = false; if (this.marks.first_speech !== undefined) this.mark('first_speech_done');
             // A touch during the line: its petting clip plays now, before the next line or listening (D144).
             this.playPendingPet('line_end');
@@ -328,14 +331,14 @@ const methods = {
         }
         return clip;
     },
-    // Jibo's speech call for one line: {done, language}. A fixed line the Dutch voice refuses is
-    // said in English, since its English text is known (D175); `language` then becomes 'en'.
-    callSpeech(speech, words, rules, dutch, at, where) {
+    // Jibo's speech call for one line: {done, language}. A fixed line the Dutch or French voice
+    // refuses is said in English, since its English text is known (D175); `language` then becomes 'en'.
+    callSpeech(speech, words, rules, language, at, where) {
         const args = rules ? [words, SPEAK_OPTIONS, rules] : [words, SPEAK_OPTIONS];
         const limitMs = this.speakBaseMs + words.length * SPEAK_MS_PER_CHAR;
-        const out = {language: dutch ? 'nl' : 'en', done: null};
-        if (!dutch) { out.done = this.timedSpeak(speech, args, limitMs, where); return out; }
-        out.done = this.speakDutch(speech, args, limitMs, where).catch(error => {
+        const out = {language: language, done: null};
+        if (!voice.voiced(language)) { out.done = this.timedSpeak(speech, args, limitMs, where); return out; }
+        out.done = this.speakThroughVoice(speech, args, limitMs, where).catch(error => {
             if (!(at && at.english) || !voice.refused(error) || !this.active) throw error;
             out.language = 'en';
             const english = ttsText.speechText(at.english);
@@ -345,10 +348,11 @@ const methods = {
         return out;
     },
     // One line's words, with its clip.
-    sayWords(speech, text, expression, anim, dutch, at) {
+    sayWords(speech, text, expression, anim, language, at) {
         if (!this.active) return;
         const turn = at ? at.turn : null, line = at ? at.line : null;
-        let words = ttsText.speechText(text, dutch ? 'nl' : 'en');
+        const voiced = voice.voiced(language);
+        let words = ttsText.speechText(text, language);
         // A keyword emoji goes in the words, just before its word: speech starts it there (D98, D176).
         const keyword = at && at.keyword, tagged = keyword ? ttsText.emojiEsml(words, keyword.said, keyword.name, keyword.nth) : null;
         if (tagged) words = tagged;
@@ -360,21 +364,21 @@ const methods = {
             if (!this.active) return;
             const started = this.now();
             // Speech's own keyword emoji off for this line (its third argument, auto rules); its keywords are English,
-            // so a Dutch line has only Noggin's (D176).
-            const rules = dutch || at && at.hotWords === false ? {hotWords: false} : null;
+            // so a Dutch or French line has only Noggin's (D176).
+            const rules = voiced || at && at.hotWords === false ? {hotWords: false} : null;
             this.log.write({kind: 'speak', turn: turn, line: line, expression: expression || null, size: at && at.size || undefined,
                 emoji: at && at.emoji || keyword && keyword.word || undefined,
                 emoji_at: keyword ? (tagged ? keyword.said.join(' ') : 'missed') : undefined, after: clip.later || undefined, hot_words: rules ? false : undefined,
                 play: anim || keyword && keyword.name || undefined, at: this.since(started), lead: clip.by || undefined, lead_ms: clip.by ? started - leadFrom : undefined,
-                language: dutch ? 'nl' : 'en', text: String(text).slice(0, 300)});
+                language: language, text: String(text).slice(0, 300)});
             this.mark('first_speech');
-            const call = this.callSpeech(speech, words, rules, dutch, at, {turn: turn, line: line});
+            const call = this.callSpeech(speech, words, rules, language, at, {turn: turn, line: line});
             if (clip.beside) this.playBesideLine(anim, {via: at.via || 'line', turn: turn, line: line, label: label, holdMs: holdMs},
                 () => this.active && this.lineToken === token).then(result => {
                 if (!result.played && this.active) this.log.write({kind: 'late_dropped', turn: turn, line: line, name: anim, tries: result.tries, result: result.result});
             });
             return call.done.then(() => {
-                this.lineLanguages[call.language]++;   // lines said, per language (D171)
+                this.lineLanguages[call.language] = (this.lineLanguages[call.language] || 0) + 1;   // lines said, per language (D171)
                 this.spoken(speech, started, turn, line);
             }, error => {
                 // The line is over, so a clip beside it stops asking.
@@ -383,43 +387,44 @@ const methods = {
             });
         });
     },
-    // A Dutch line: Jibo's usual speech call, with its speech sent to the Dutch voice for this call
-    // (D169). When the voice cannot take it (not ready, gone, refused), the line is not said in
-    // the English voice: the conversation goes on in English, and Jibo says so (D172).
-    speakDutch(speech, args, limitMs, where) {
+    // A Dutch or French line: Jibo's usual speech call, with its speech sent to the conversation's
+    // voice skill for this call (D169, D220). When the voice cannot take it (not ready, gone,
+    // refused), the line is not said in the English voice: the conversation goes on in English,
+    // and Jibo says so (D172).
+    speakThroughVoice(speech, args, limitMs, where) {
         // A count, not a flag: a refused call must not clear the mark of a line still playing.
-        this.dutchLines++;
+        this.voiceLines++;
         let ended = false;
-        const done = () => { if (!ended) { ended = true; this.dutchLines--; } };
-        // The skill's own limit is a little longer, so Noggin's own limit ends a slow line first.
-        const call = this.voice.speak(() => this.timedSpeak(speech, args, limitMs, where), limitMs + DUTCH_LIMIT_EXTRA_MS);
+        const done = () => { if (!ended) { ended = true; this.voiceLines--; } };
+        const call = this.voice.speak(() => this.timedSpeak(speech, args, limitMs, where), limitMs + VOICE_LIMIT_EXTRA_MS);
         return call.then(value => { done(); return value; }, error => {
             done();
             const reason = String(error && error.message || error || 'refused').slice(0, 60);
-            if (voice.refused(error)) this.dutchFailed(reason, where);
+            if (voice.refused(error)) this.voiceFailed(reason, where);
             throw error;
         });
     },
-    // The Dutch voice refused a line: from now on English (D172).
-    dutchFailed(reason, where) {
-        this.log.write({kind: 'dutch_refused', turn: where && where.turn, line: where && where.line, reason: reason});
+    // The voice skill refused a line: from now on English (D172). Logged as dutch_refused or
+    // french_refused.
+    voiceFailed(reason, where) {
+        this.log.write({kind: this.voice.name + '_refused', turn: where && where.turn, line: where && where.line, reason: reason});
         if (this.englishSwitched) return;
         this.language = 'en'; this.englishNow = true; this.englishSwitched = true;
         this.log.write({kind: 'voice_switch', language: 'en', reason: reason});
         // Without a set-up session now, connect() sends it after the session note (D175, D181).
         this.sendEnglishNote();
     },
-    // Once per connection: each new session starts from the Dutch instructions.
+    // Once per connection: each new session starts from the Dutch or French instructions.
     sendEnglishNote() {
         if (!this.rt || this.readyRt !== this.rt || this.englishNoteRt === this.rt) return;
         this.englishNoteRt = this.rt;
-        this.rt.send(realtime.systemItem(realtime.englishNote()));
+        this.rt.send(realtime.systemItem(realtime.englishNote(this.voice.language)));
     },
-    // Once, right after the line that failed: Jibo says the Dutch voice is not working.
+    // Once, right after the line that failed: Jibo says his Dutch or French voice is not working.
     sayEnglishNow() {
         if (!this.englishNow || !this.active || this.failing) return;
         this.englishNow = false;
-        return this.speak(lines.say('dutchFailed', 'en'), null, {language: 'en'});
+        return this.speak(lines.say('voiceFailed.' + this.voice.language, 'en'), null, {language: 'en'});
     },
     // The first line's clip goes before its words, so it holds Jibo's body before speech's own
     // gestures ask for it: the words follow once a body clip was handed over (D80) or a clip of

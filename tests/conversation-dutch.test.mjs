@@ -135,8 +135,8 @@ test('Dutch: closing while a Dutch line is said ends it in the Dutch voice too',
         const h = await listening({config: {language: 'nl', greeting: ''}, speakMs: 400});
         youSay(h, 'Vertel eens');
         reply(h, 'r1', '[nl] Dit is een lange zin.');
-        for (let i = 0; i < 100 && !h.talk.dutchLines; i++) await sleep(5);
-        assert.equal(h.talk.dutchLines, 1);
+        for (let i = 0; i < 100 && !h.talk.voiceLines; i++) await sleep(5);
+        assert.equal(h.talk.voiceLines, 1);
         h.talk.close('test');
         assert.equal(v.cancels, 1);
         await sleep(5);
@@ -166,7 +166,7 @@ test('Dutch instructions ask for a language label on every reply; English ones s
     const en = realtime.instructions(p.soul, p.identity);
     assert.match(en, /always answer in English/);
     assert.doesNotMatch(en, /\[nl\]/);
-    assert.match(realtime.englishNote(), /start every reply with \[en\]/);
+    assert.match(realtime.englishNote('nl'), /^Your Dutch voice is not working right now.*start every reply with \[en\]/);
     assert.equal(ttsText.speechText('Groep 3–5'), 'Groep 3 to 5');
     assert.equal(ttsText.speechText('Groep 3–5', 'nl'), 'Groep 3 tot 5');
 });
@@ -192,7 +192,7 @@ test('trouble during a Dutch line: the line still playing is ended and the reaso
         h.jibo.embodied.speech.speak = esml => { h.said.push(esml); return /lange/.test(esml) ? new Promise(() => {}) : sleep(20); };
         youSay(h, 'Vertel eens');
         reply(h, 'r1', '[nl] Een lange zin.');
-        for (let i = 0; i < 100 && !h.talk.dutchLines; i++) await sleep(5);
+        for (let i = 0; i < 100 && !h.talk.voiceLines; i++) await sleep(5);
         global.dutchVoiceService.speak = () => Promise.reject(Error('dutch_voice_busy'));
         h.talk.fail(Object.assign(Error('OpenAI: down'), {openai: true}));
         await h.talk.done;

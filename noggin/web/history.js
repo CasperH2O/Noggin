@@ -92,7 +92,7 @@
                 out.push({turn: turn, index: keyword.index, order: keyword.order,
                     chip: {kind: 'emoji', char: found.char, text: keyword.word || found.word, timing: 'During', title: keyword.name + ' · at the word'}});
                 keyword = null;
-            } else if (e.kind === 'speak_timeout' || e.kind === 'dutch_refused') {
+            } else if (e.kind === 'speak_timeout' || e.kind === 'dutch_refused' || e.kind === 'french_refused') {
                 keyword = null; pendingLine = null;
                 const d = e.dance ? dances.filter(x => x.name === e.dance && !x.gone).pop() : null;
                 if (d) { d.gone = true; out.splice(out.indexOf(d.item), 1); }

@@ -62,11 +62,11 @@ const methods = {
         const announced = catalog.danceAnnounce(this.config.danceAnnounce, from, this.danceCount - this.announcedAt, this.random);
         this.danceCount++; if (announced) this.announcedAt = this.danceCount;
         // The announcement follows the reply's language (English once the conversation switched);
-        // in Dutch only while the Dutch voice can say it, otherwise the dance goes without words (D174, D175, D177).
+        // in Dutch or French only while its voice can say it, otherwise the dance goes without words (D174, D175, D177).
         if (this.englishSwitched) language = 'en';
         else language = language || (this.turn && this.turn.language) || this.language;
-        const dutch = language === 'nl';
-        const canSay = !dutch || this.voice.choose('nl').language === 'nl';
+        const voiced = voice.voiced(language);
+        const canSay = !voiced || this.voice.choose(language).language === language;
         const line = announced && canSay ? catalog.danceLine(style, this.random, language) : null;
         this.log.write(Object.assign({kind: 'speak', turn: turn === undefined ? null : turn, anim: name, dance: style, from: from},
             line ? {text: line, language: language} : {}));
@@ -75,15 +75,15 @@ const methods = {
         const words = (line ? ttsText.speechText(line, language) + ' ' : '') + tag;
         const where = {turn: turn === undefined ? null : turn, dance: name};
         this.dancing = true;
-        // Refused in Dutch: the dance without words, and Jibo says right away why (D175).
-        const call = !(line && dutch) ? this.timedSpeak(speech, [words], DANCE_SPEAK_MS, where)
-            : this.speakDutch(speech, [words, {}, {hotWords: false}], DANCE_SPEAK_MS, where).catch(error => {
+        // Refused by the voice skill: the dance without words, and Jibo says right away why (D175).
+        const call = !(line && voiced) ? this.timedSpeak(speech, [words], DANCE_SPEAK_MS, where)
+            : this.speakThroughVoice(speech, [words, {}, {hotWords: false}], DANCE_SPEAK_MS, where).catch(error => {
                 if (!voice.refused(error) || !this.active) throw error;
                 return this.timedSpeak(speech, [tag], DANCE_SPEAK_MS, where).then(() => this.sayEnglishNow());
             });
         return call.then(() => {
             this.dancing = false;
-            // A refused Dutch announcement switched the conversation: the model hears English now.
+            // A refused announcement switched the conversation: the model hears English now.
             return {name: name, style: style, from: from, announced: announced, language: this.englishSwitched ? 'en' : language};
         }, error => {
             this.dancing = false;

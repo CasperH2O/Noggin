@@ -45,8 +45,9 @@ const SCHEMA = [
     // gpt-transcribe is the default transcription model (D108).
     {key: 'transcribeModel', type: 'model', role: 'transcription', pattern: MODEL, default: 'gpt-transcribe', tab: 'brain', group: 'Models', label: 'Transcription model',
         help: 'Turns your words into text for the log and Jibo\'s skills.'},
-    {key: 'transcribeLanguages', type: 'set', default: ['en', 'nl'], tab: 'brain', group: 'Models', label: 'Languages spoken',
-        help: 'Tells the transcription model which languages to expect, so it does not mishear one as another. None: it guesses. Only gpt-transcribe and gpt-live-transcribe use this.',
+    // Follows the conversation language while unchanged: French brings French (D220).
+    {key: 'transcribeLanguages', type: 'set', default: ['en', 'nl'], defaults: {fr: ['en', 'fr']}, tab: 'brain', group: 'Models', label: 'Languages spoken',
+        help: 'Tells the transcription model which languages to expect, so it does not mishear one as another. None: it guesses. Unchanged, it is English and French when Jibo speaks French, else English and Dutch. Only gpt-transcribe and gpt-live-transcribe use this.',
         options: realtime.LANGUAGES},
     {key: 'turnDetection', type: 'enum', default: 'semantic_vad', tab: 'brain', group: 'Models', label: 'When you are done talking',
         help: 'Semantic waits for the end of a thought; silence waits for a pause.',
@@ -73,15 +74,15 @@ const SCHEMA = [
     // Opening on the hotword (lib/hey-jibo.js, D132).
     {key: 'heyJibo', type: 'bool', default: false, tab: 'behaviour', group: 'Conversation', label: 'Open on "Hey Jibo"',
         help: 'When Jibo is idle, "Hey Jibo" opens Noggin instead of Jibo\'s own listening, so everything you ask goes through Noggin. Words said right after "Hey Jibo" are not heard: wait until his ring turns blue. Needs the API key.'},
-    // Dutch is spoken by the Dutch Voice skill (lib/voice.js, D169). Before the fields whose default follows it.
+    // Dutch and French are spoken by their voice skills (lib/voice.js, D169, D220).
     {key: 'language', type: 'enum', default: 'en', tab: 'behaviour', group: 'Conversation', label: 'Language',
-        help: 'The language Jibo speaks in a conversation. Dutch needs the Dutch Voice skill from the store. In Dutch, Jibo answers a person who speaks English in English.',
-        options: [{value: 'en', label: 'English'}, {value: 'nl', label: 'Dutch (Nederlands)'}]},
-    {key: 'greeting', type: 'text', max: 200, empty: true, default: lines.LINES.en.greeting, defaults: {nl: lines.LINES.nl.greeting}, tab: 'behaviour', group: 'Conversation', label: 'Greeting',
+        help: 'The language Jibo speaks in a conversation. Dutch needs the Dutch Voice skill from the store, French the French Voice skill. In Dutch or French, Jibo answers a person who speaks English in English.',
+        options: [{value: 'en', label: 'English'}, {value: 'nl', label: 'Dutch (Nederlands)'}, {value: 'fr', label: 'French (Français)'}]},
+    {key: 'greeting', type: 'text', max: 200, empty: true, default: lines.LINES.en.greeting, defaults: {nl: lines.LINES.nl.greeting, fr: lines.LINES.fr.greeting}, tab: 'behaviour', group: 'Conversation', label: 'Greeting',
         help: 'Said as soon as Noggin opens. Empty: none. Unchanged, it follows the language.'},
     {key: 'greetingExpression', type: 'enum', default: 'smile', tab: 'behaviour', group: 'Conversation', label: 'Greeting expression',
         help: 'Smile is quick and eye only.', options: greetingExpressions},
-    {key: 'comebackLine', type: 'text', max: 200, empty: true, default: lines.LINES.en.comeback, defaults: {nl: lines.LINES.nl.comeback}, tab: 'behaviour', group: 'Conversation', label: 'Coming back',
+    {key: 'comebackLine', type: 'text', max: 200, empty: true, default: lines.LINES.en.comeback, defaults: {nl: lines.LINES.nl.comeback, fr: lines.LINES.fr.comeback}, tab: 'behaviour', group: 'Conversation', label: 'Coming back',
         help: 'Said when Noggin comes back after another skill. Empty: the model says something. Unchanged, it follows the language.'},
     // Notes to the model about whom Jibo recognises by face (lib/presence.js, D145).
     {key: 'presence', type: 'bool', default: true, tab: 'behaviour', group: 'Conversation', label: 'Tell Noggin who Jibo sees',
@@ -281,10 +282,11 @@ function overCap(field, value) {
 // `problems` lists the stored values that were ignored.
 function effective(raw) {
     const config = {}, problems = {};
-    SCHEMA.forEach(field => {
+    // `language` first: the defaults of other fields follow it, on any tab (D170, D220).
+    const fields = [BY_KEY.language].concat(SCHEMA.filter(field => field.key !== 'language'));
+    fields.forEach(field => {
         const value = field.upgrade ? field.upgrade(raw[field.key]) : raw[field.key];
         const unset = value === undefined || value === null || (value === '' && !field.empty);
-        // `language` comes before the fields whose default follows it.
         const fallback = defaultFor(field, config.language);
         if (unset) { config[field.key] = fallback; return; }
         const over = overCap(field, value);

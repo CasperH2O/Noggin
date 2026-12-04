@@ -9,7 +9,13 @@ const actions = require('./actions'), clock = require('./clock'), RATE = require
 // The transcript is for the log and stop phrases; the hint stops "Jibo" becoming "Thibaut".
 const TRANSCRIBE_HINT = 'A person talking to Jibo, a small social robot.';
 // The languages the settings page offers as hints, by their ISO 639-1 code.
-const LANGUAGES = [{value: 'en', label: 'English'}, {value: 'nl', label: 'Dutch'}];
+const LANGUAGES = [{value: 'en', label: 'English'}, {value: 'nl', label: 'Dutch'}, {value: 'fr', label: 'French'}];
+function languageName(code) {
+    const found = LANGUAGES.filter(l => l.value === code)[0];
+    return found ? found.label : code;
+}
+// The conversation languages a voice skill speaks; the model labels each reply in them (D171, D220).
+function labelled(language) { return language === 'nl' || language === 'fr'; }
 // Only these models take a `languages` list; others get no hint rather than a refused session (D109).
 const LANGUAGE_MODELS = /^gpt-(live-)?transcribe(-|$)/;
 function transcription(config) {
@@ -82,23 +88,26 @@ function emojiNote(senses, toolConfig) {
         'Asked about one that showed, it was yours: never say you have none. ' +
         (picture ? 'An emoji is not a picture: for a photo use picture. ' : '');
 }
-// senses: {presence} when notes say whom Jibo sees (lib/presence.js, D145). Each note says itself
+// senses: {presence} when notes say whom Jibo sees (lib/presence.js, D145); {chosen} the Language setting (D224). Each note says itself
 // what it is (touchNote, presenceNote), so the instructions stay within their budget (D28).
 // The language rule comes after the persona, so it wins over an edited persona that names another.
-// In Dutch the model labels each reply, so Noggin can send it to the right voice (D171).
+// In Dutch or French the model labels each reply, so Noggin can send it to the right voice (D171, D220).
 // Tool results, notes and a handed-over skill's words are English and must not switch it (D177, D193).
-function languageRule(language) {
-    if (language !== 'nl') return 'You understand English and Dutch; always answer in English. ';
-    return 'You understand English and Dutch. Answer in the language your person speaks to you; when you cannot tell, answer in Dutch. ' +
-        'Start every reply with [nl] when it is in Dutch or [en] when it is in English; that label is not spoken. ' +
+// chosen: the Language setting; when its voice is not ready the conversation is English, and the
+// model is told the language that was picked, not Dutch (D224).
+function languageRule(language, chosen) {
+    if (!labelled(language)) return 'You understand English and ' + (chosen === 'fr' ? 'French' : 'Dutch') + '; always answer in English. ';
+    const name = languageName(language);
+    return 'You understand English and ' + name + '. Answer in the language your person speaks to you; when you cannot tell, answer in ' + name + '. ' +
+        'Start every reply with [' + language + '] when it is in ' + name + ' or [en] when it is in English; that label is not spoken. ' +
         'Tool results, notes and what another skill said are for you only and mostly in English: they never change your language; ' +
         'keep answering in the language you were speaking with your person. ' +
-        'In Dutch, write numbers, times, dates and abbreviations as Dutch words. ';
+        'In ' + name + ', write numbers, times, dates and abbreviations as ' + name + ' words. ';
 }
 // toolConfig: null (no tools) or the settings when Noggin offers its tools (lib/actions.js picks
 // which from them); memory: memorySetup()'s result. The instructions hold nothing that changes
 // between conversations, so a new session finds them and the tools after them in the prompt
-// cache (D181). language: 'en' (default) or 'nl', the language the conversation starts in.
+// cache (D181). language: 'en' (default), 'nl' or 'fr', the language the conversation starts in.
 function voiceSetup(toolConfig, memory, senses, language) {
     const seeing = !!(senses && senses.presence);
     const unseen = seeing ? 'You see only who the notes name' : 'You cannot see the room yet';
@@ -120,11 +129,11 @@ function voiceSetup(toolConfig, memory, senses, language) {
     return 'Your current setup:\n' +
         'You are in a spoken conversation on your physical Jibo body. You hear your person through your microphone, ' +
         'and every word you write is spoken aloud in your own voice, so write only words meant to be heard: ' +
-        'no markdown, lists, emoji, bracketed markers' + (language === 'nl' ? ' other than the language label described below' : '') +
+        'no markdown, lists, emoji, bracketed markers' + (labelled(language) ? ' other than the language label described below' : '') +
         ' or stage directions. Your face and body react on their own while you speak. ' +
         emojiNote(senses, toolConfig) +
         'Keep replies short, as your personality says. ' +
-        languageRule(language) +
+        languageRule(language, senses && senses.chosen) +
         (offered.length ? unseen + '. ' : '') + tools +
         'Your person ends the conversation by saying goodbye.';
 }
@@ -135,7 +144,7 @@ function instructions(soul, identity, toolConfig, memory, senses, language) {
 // build them here, so the size the page shows is the size Noggin sends (D190).
 // persona: {soul, identity}; memory and language as for instructions().
 function forConfig(config, persona, memory, language) {
-    const senses = {presence: config.presence !== false, emoji: config.emoji !== false};
+    const senses = {presence: config.presence !== false, emoji: config.emoji !== false, chosen: config.language};
     return instructions(persona.soul, persona.identity, config.actions ? config : null, memory, senses, language);
 }
 // The first system message of every session (D181): what changes from one conversation to the
@@ -150,9 +159,9 @@ function sessionNote(now, memory) {
 function systemItem(text) {
     return {type: 'conversation.item.create', item: {type: 'message', role: 'system', content: [{type: 'input_text', text: text}]}};
 }
-// Jibo's Dutch voice stopped working mid-conversation: the rest is in English (D172).
-function englishNote() {
-    return 'Your Dutch voice is not working right now, and you have just said so in English. From now on answer in English only, and start every reply with [en].';
+// Jibo's Dutch or French voice stopped working mid-conversation: the rest is in English (D172, D220).
+function englishNote(language) {
+    return 'Your ' + languageName(language) + ' voice is not working right now, and you have just said so in English. From now on answer in English only, and start every reply with [en].';
 }
 
 // The conversation so far as "Person:" / "Jibo:" lines, the last 6,000 characters.

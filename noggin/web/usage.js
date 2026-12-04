@@ -259,15 +259,22 @@
             : new Date(r.day + 'T12:00:00Z').toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'});
         return name + ' ' + r.time;
     }
-    // Which voice Jibo used: shown once he said something in Dutch.
-    function languageTile(lines) {
-        const total = lines.nl + lines.en;
-        return el('div', {class: 'tile'}, [el('div', {class: 'tile-label', text: 'In Dutch'}), el('div', {class: 'tile-value', text: Math.round(100 * lines.nl / total) + '%'}),
-            el('div', {class: 'tile-sub', text: lines.nl + ' of ' + total + ' lines'})]);
+    // Which voice Jibo used: a tile per language once he said something in Dutch or French.
+    const OTHER_LANGUAGES = [{code: 'nl', name: 'Dutch'}, {code: 'fr', name: 'French'}];
+    const lineTotal = lines => (lines.nl || 0) + (lines.fr || 0) + (lines.en || 0);
+    function languageTiles(lines) {
+        if (!lines) return [];
+        const total = lineTotal(lines);
+        return OTHER_LANGUAGES.filter(l => lines[l.code]).map(l => el('div', {class: 'tile'}, [el('div', {class: 'tile-label', text: 'In ' + l.name}),
+            el('div', {class: 'tile-value', text: Math.round(100 * lines[l.code] / total) + '%'}),
+            el('div', {class: 'tile-sub', text: lines[l.code] + ' of ' + total + ' lines'})]));
     }
     function languageText(lines) {
-        if (!lines || !lines.nl) return '';
-        return ' · ' + lines.nl + ' Dutch' + (lines.en ? ', ' + lines.en + ' English' : '') + (lines.nl + lines.en === 1 ? ' line' : ' lines');
+        if (!lines) return '';
+        const said = OTHER_LANGUAGES.filter(l => lines[l.code]).map(l => lines[l.code] + ' ' + l.name);
+        if (!said.length) return '';
+        if (lines.en) said.push(lines.en + ' English');
+        return ' · ' + said.join(', ') + (lineTotal(lines) === 1 ? ' line' : ' lines');
     }
     function talksBody(t) {
         if (!t || !t.ok) return [el('div', {class: 'empty', text: 'Jibo did not answer.'})];
@@ -290,7 +297,7 @@
                 tile('Conversations', String(w.count), 'in the last 7 days'),
                 tile('Talked', span(w.ms), 'in total'),
                 tile('Average', w.averageMs === null ? '–' : span(w.averageMs), 'per conversation'),
-                tile('Longest', span(w.longestMs), 'one stretch')].concat(w.lines && w.lines.nl ? [languageTile(w.lines)] : [])),
+                tile('Longest', span(w.longestMs), 'one stretch')].concat(languageTiles(w.lines))),
             el('div', {class: 'setting-block'}, [
                 dayChart('Conversations per day', t.days, today, d => d.count, count),
                 dayChart('Minutes talked per day', t.days, today, d => Math.round(d.ms / 6000) / 10, minutes),

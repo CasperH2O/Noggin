@@ -135,7 +135,31 @@ test('say() in Dutch: through the Dutch voice; refused, the English line; stoppe
         await sleep(10);
         await new Promise(done => s.close(done));
         assert.equal(calls.at(-1), 'cancel');
-        assert.equal(s.dutchSay, null);
+        assert.equal(s.voiceSay, null);
         pending.catch(() => {});
     } finally { delete global.dutchVoiceService; }
+});
+
+test('say() in French: through the French voice, never Dutch Voice; refused, the English line (D220)', async () => {
+    const calls = [];
+    let mode = 'ok';
+    global.frenchVoiceService = {apiVersion: 1, version: 't', languages: ['fr'], ready: () => true, status: () => ({state: 'ready'}),
+        cancel() { calls.push('cancel'); },
+        speak(fn) {
+            calls.push(mode);
+            return mode === 'refuse' ? Promise.reject(Error('french_voice_busy')) : Promise.resolve().then(fn);
+        }};
+    global.dutchVoiceService = {apiVersion: 1, version: 't', languages: ['nl'], ready: () => true, status: () => ({state: 'ready'}), cancel() {},
+        speak() { calls.push('dutch'); return Promise.resolve(); }};
+    try {
+        said.length = 0;
+        const s = skill();
+        await s.say('later', null, 'fr');
+        assert.deepEqual(said, ['Je serai là quand tu voudras.']);
+        mode = 'refuse'; said.length = 0;
+        await s.say('later', null, 'fr');
+        assert.deepEqual(said, ["I'll be here when you're ready."]);
+        assert.deepEqual(calls, ['ok', 'refuse']);
+        assert.equal(s.voiceSay, null);
+    } finally { delete global.frenchVoiceService; delete global.dutchVoiceService; }
 });

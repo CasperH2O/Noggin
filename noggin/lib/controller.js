@@ -76,14 +76,16 @@ class Conversation {
         this.player = new ExpressionPlayer(this.jibo, this.log, this.now, t => t - this.t0, () => this.active && !this.isPrivate());
         this.eyeWatch = null; this.lineToken = null;
         this.speechAnims = null; this.spokenAt = null; this.recentAnims = []; this.recentEmoji = []; this.lastEmojiAt = -Infinity;
-        // The language the conversation starts in: Dutch only with the Dutch voice ready (D172).
-        // A reply's own label may pick the other voice (D171).
-        this.voice = deps.voice || voice.create();
+        // The language the conversation starts in: Dutch or French only with its voice skill ready
+        // (D172, D220). A reply's own label may pick the other voice (D171).
+        this.voice = deps.voice || voice.create({language: this.config.language});
         const chosen = deps.language || this.voice.choose(this.config.language);
-        this.language = chosen.language; this.dutchMissing = chosen.missing; this.englishNow = false; this.englishSwitched = false;
-        this.dutchLines = 0;   // Dutch lines being said through the Dutch voice
+        this.language = chosen.language; this.voiceMissing = chosen.missing; this.englishNow = false; this.englishSwitched = false;
+        this.voiceLines = 0;   // lines being said through the voice skill
         this.englishNoteRt = null;
-        this.lineLanguages = {nl: 0, en: 0};   // lines said per language, for the Usage tab (D171)
+        // Lines said per language, for the Usage tab (D171): {nl, en} or {fr, en}.
+        this.lineLanguages = {};
+        this.lineLanguages[this.voice.language] = 0; this.lineLanguages.en = 0;
 
         // Tools and handovers (conversation-tools.js).
         this.dancing = false; this.recentDances = []; this.danceCount = 0; this.announcedAt = -Infinity; this.handover = null; this.handoverTimer = null;
@@ -119,7 +121,7 @@ class Conversation {
             reasoning: realtime.reasoningEffort(config), transcribeModel: config.transcribeModel,
             transcribeLanguages: realtime.transcription(config).languages || null, turnDetection: config.turnDetection,
             classifierModel: config.expressions ? config.classifierModel : null, actions: !!this.acts, resumed: this.resume ? this.resume.tool || true : undefined,
-            language: this.language, dutch_missing: this.dutchMissing || undefined,
+            language: this.language, [this.voice.name + '_missing']: this.voiceMissing || undefined,
             persona: this.persona || undefined,
             timing: {thinkingEye: config.thinkingEye !== false, expressionWaitMs: config.expressionWaitMs, expressionLeadMs: config.expressionLeadMs,
                 echoTailMs: config.echoTailMs}});
@@ -146,7 +148,7 @@ class Conversation {
         // The rest starts side by side; Jibo listens when all of it is done.
         const hotword = this.startHotwordOff();
         const first = this.firstLine = this.firstLineText();
-        const greeted = (first ? eye.then(() => this.sayFirstLine(first)) : eye).then(() => this.sayDutchMissing()).then(() => this.sayNotice());
+        const greeted = (first ? eye.then(() => this.sayFirstLine(first)) : eye).then(() => this.sayVoiceMissing()).then(() => this.sayNotice());
         // A failure waits for the greeting, so Jibo finishes his "Hi!" before he apologises.
         const afterGreeting = promise => promise.catch(error => greeted.then(() => { throw error; }));
         // The classifier does not need the realtime session: its slow first answers (D93) happen
@@ -203,10 +205,11 @@ class Conversation {
     }
     // The first line is fixed text: Jibo says it as soon as his eye shows, while OpenAI connects.
     // That is the greeting, or, back from the clock, the comeback line ("Anything else?").
-    // Dutch asked for but not possible: the unedited "Hoi!" becomes "Hi!"; anything else as written (D170).
+    // Dutch or French asked for but not possible: the unedited "Hoi!" or "Salut !" becomes "Hi!";
+    // anything else as written (D170).
     firstLineText() {
         const written = (this.resume ? this.config.comebackLine : this.config.greeting) || '';
-        return this.dutchMissing ? lines.firstLine(this.resume ? 'comeback' : 'greeting', written, this.language) : written;
+        return this.voiceMissing ? lines.firstLine(this.resume ? 'comeback' : 'greeting', written, this.language) : written;
     }
     sayFirstLine(first) {
         if (!this.active) return;
@@ -214,9 +217,10 @@ class Conversation {
         const label = this.resume ? null : this.config.greetingExpression;
         const expression = (catalog.EXTRA[label] || catalog.MOODS[label]) && label !== 'dance' ? label : null;
         if (catalog.MOODS[expression]) this.policy.used(expression, this.now());
-        // The unedited Dutch default has an English twin for when the Dutch voice refuses (D175).
+        // The unedited Dutch or French default has an English twin for when its voice refuses (D175).
         const key = this.resume ? 'comeback' : 'greeting';
-        return this.speak(first, expression, first === lines.LINES.nl[key] ? {english: lines.LINES.en[key]} : null);
+        const own = lines.LINES[this.voice.language];
+        return this.speak(first, expression, first === own[key] ? {english: lines.LINES.en[key]} : null);
     }
     startMicrophone() {
         return Promise.resolve().then(() => {
@@ -262,7 +266,7 @@ class Conversation {
                 if (this.sessionNote) rt.send(realtime.systemItem(this.sessionNote));
                 this.readyRt = rt;
                 this.mark('session_updated'); this.log.write({kind: 'connected', ms: this.now() - started});
-                // A Dutch refusal before the connection was set up (the greeting) is told now (D175).
+                // A voice refusal before the connection was set up (the greeting) is told now (D175).
                 if (this.englishSwitched) this.sendEnglishNote();
             });
         });
@@ -284,11 +288,11 @@ class Conversation {
             });
         });
     }
-    // Dutch was asked for but the Dutch voice is not ready: the conversation is English, and Jibo
-    // says why once, after the greeting; never on a comeback (D172).
-    sayDutchMissing() {
-        if (!this.dutchMissing || this.resume || !this.active) return;
-        return this.speak(lines.say('dutchMissing', 'en'), null, {language: 'en'});
+    // Dutch or French was asked for but its voice is not ready: the conversation is English, and
+    // Jibo says why once, after the greeting; never on a comeback (D172).
+    sayVoiceMissing() {
+        if (!this.voiceMissing || this.resume || !this.active) return;
+        return this.speak(lines.say('voiceMissing.' + this.voice.language, 'en'), null, {language: 'en'});
     }
     // Something to say once after the greeting (the budget heads-up, D74); never on a comeback.
     sayNotice() {
@@ -634,10 +638,10 @@ class Conversation {
             cause = t.cause;
             this.log.write({kind: 'trouble', cause: cause, detail: result && result.detail || null});
             // A line already playing (the greeting) ends first, so the reason is never cut off; a Dutch
-            // line still playing after that is ended, so the Dutch voice is free for the reason (D175).
+            // or French line still playing after that is ended, so its voice is free for the reason (D175).
             return this.untilQuiet(QUIET_MS).then(() => {
                 if (!this.active) return null;
-                if (this.dutchLines > 0) this.voice.cancel();
+                if (this.voiceLines > 0) this.voice.cancel();
                 const english = lines.say('trouble.' + t.cause, 'en');
                 return this.speak(t.line, null, Object.assign({english: english}, t.emoji ? {anim: t.emoji, emoji: cause, via: 'trouble', hotWords: false} : {}));
             });
@@ -686,8 +690,8 @@ class Conversation {
         const clipStopped = this.player.stopCurrent('closed');
         const speech = jibo.embodied && jibo.embodied.speech;
         const speechStopped = this.speaking && speech && speech.stop ? Promise.resolve().then(() => speech.stop()) : Promise.resolve();
-        // A Dutch line also ends its routing to the Dutch voice at once (D169).
-        if (this.dutchLines > 0) this.voice.cancel();
+        // A Dutch or French line also ends its routing to the voice skill at once (D169).
+        if (this.voiceLines > 0) this.voice.cancel();
         cleanup.push(clipStopped, speechStopped);
         // A clip or dance stopped half way leaves Jibo in its pose: back to neutral (not the base, D116).
         if (midMove && !this.isPrivate()) cleanup.push(Promise.all([clipStopped, speechStopped]).catch(() => {}).then(() => this.player.centre({force: true})));

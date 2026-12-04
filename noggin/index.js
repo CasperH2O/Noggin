@@ -61,8 +61,8 @@ class Noggin extends BeSkill {
     // Opened from the menu, the menu view would stay; the emoji needs Jibo's eye.
     eye() { return ExpressionPlayer.showEye(jibo); }
     // anim: an eye emoji played with the words (D70). Stopped after SAY_MS, as a conversation line (D114).
-    // key: a line of lib/lines.js, said in `language`; Dutch through the Dutch voice, and in
-    // English when that voice refuses it, but never once the line's time is up (D172, D175).
+    // key: a line of lib/lines.js, said in `language`; Dutch or French through its voice skill, and
+    // in English when that voice refuses it, but never once the line's time is up (D172, D175).
     say(key, anim, language) {
         const speech = jibo.embodied && jibo.embodied.speech;
         if (!speech || !speech.speak) return Promise.resolve();
@@ -72,18 +72,18 @@ class Noggin extends BeSkill {
         const current = () => !over && generation === this.generation;
         const tag = anim ? ttsText.animEsml(anim) : '';
         const english = () => current() ? speech.speak(tag + ttsText.speechText(lines.say(key, 'en'))) : null;
-        const dutch = () => {
-            const dutchVoice = this.dutchSay = voice.create();
-            const done = () => { if (this.dutchSay === dutchVoice) this.dutchSay = null; };
-            return dutchVoice.speak(() => speech.speak(tag + ttsText.speechText(lines.say(key, 'nl'), 'nl'), {}, {hotWords: false}), SAY_MS)
+        const voiced = () => {
+            const lineVoice = this.voiceSay = voice.create({language: language});
+            const done = () => { if (this.voiceSay === lineVoice) this.voiceSay = null; };
+            return lineVoice.speak(() => speech.speak(tag + ttsText.speechText(lines.say(key, language), language), {}, {hotWords: false}), SAY_MS)
                 .then(done, error => {
                     done();
                     if (!voice.refused(error)) return null;
-                    this.tagged.warn('Dutch line not said: ' + String(error && error.message || error).slice(0, 60));
+                    this.tagged.warn(lineVoice.label + ' line not said: ' + String(error && error.message || error).slice(0, 60));
                     return english();
                 });
         };
-        const spoken = Promise.resolve().then(language === 'nl' ? dutch : english).catch(() => {});
+        const spoken = Promise.resolve().then(voice.voiced(language) ? voiced : english).catch(() => {});
         const late = new Promise(resolve => {
             timer = setTimeout(() => {
                 over = true;
@@ -93,8 +93,11 @@ class Noggin extends BeSkill {
         });
         return Promise.race([spoken, late]).then(() => { over = true; clearTimeout(timer); });
     }
-    // The language the skill's own lines are said in: the setting, while the Dutch voice is ready.
-    language(dataDir) { return voice.create().choose(settings.load(dataDir).config.language).language; }
+    // The language the skill's own lines are said in: the setting, while its voice skill is ready.
+    language(dataDir) {
+        const wanted = settings.load(dataDir).config.language;
+        return voice.create({language: wanted}).choose(wanted).language;
+    }
     // hey: {heardAt} when "Hey Jibo" opened Noggin (lib/hey-jibo.js), else null.
     talk(dataDir, back, openedAt, startup, hey) {
         const generation = this.generation;
@@ -116,7 +119,7 @@ class Noggin extends BeSkill {
             : new Microphone(jibo, {onTrack: name => log.write({kind: 'microphone_track', event: name})});
         const notes = this.memoryNotes(dataDir, config, back, log, openedAt);
         // Chosen once: the instructions and the conversation start in the same language (D172).
-        const speechVoice = voice.create(), language = speechVoice.choose(config.language);
+        const speechVoice = voice.create({language: config.language}), language = speechVoice.choose(config.language);
         const instructions = realtime.forConfig(config, persona, notes, language.language);
         const note = realtime.sessionNote(clock.localTime(jibo), notes);
         session = this.session = new Conversation({
@@ -219,8 +222,8 @@ class Noggin extends BeSkill {
     }
     close(done) {
         this.generation = (this.generation || 0) + 1;
-        // A Dutch setup or trouble line still being said ends with the skill (D175).
-        if (this.dutchSay) { this.dutchSay.cancel(); this.dutchSay = null; }
+        // A Dutch or French setup or trouble line still being said ends with the skill (D175).
+        if (this.voiceSay) { this.voiceSay.cancel(); this.voiceSay = null; }
         this.release().then(() => done && done());
     }
     // Removal: a comeback still waiting would outlive the skill (D162).

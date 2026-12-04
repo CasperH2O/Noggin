@@ -105,12 +105,20 @@ function pickDance(style, options) {
 const DANCE_NAMES = {funk: 'a funk dance', pop: 'a pop dance', robot: 'the robot', techno: 'a techno dance', twerk: 'a twerk',
     belly: 'a belly dance', flamenco: 'a flamenco', country: 'a country dance', slow: 'a slow dance', calm: 'a calm, zen dance',
     silly: 'a silly dance', waltz: 'a waltz'};
-// In Dutch for a Dutch conversation, so the model's follow-up names it in Dutch too (D177).
-const DANCE_NAMES_NL = {funk: 'een funkdans', pop: 'een popdans', robot: 'de robot', techno: 'een technodans', twerk: 'een twerk',
-    belly: 'een buikdans', flamenco: 'een flamenco', country: 'een countrydans', slow: 'een slowdans', calm: 'een rustige zendans',
-    silly: 'een gek dansje', waltz: 'een wals'};
+// In Dutch or French for a conversation in that language, so the model's follow-up names it in that
+// language too (D177, D220). `other`: a dance without a known style.
+const DANCE_NAMES_IN = {
+    nl: {funk: 'een funkdans', pop: 'een popdans', robot: 'de robot', techno: 'een technodans', twerk: 'een twerk',
+        belly: 'een buikdans', flamenco: 'een flamenco', country: 'een countrydans', slow: 'een slowdans', calm: 'een rustige zendans',
+        silly: 'een gek dansje', waltz: 'een wals', other: 'een dans'},
+    fr: {funk: 'une danse funk', pop: 'une danse pop', robot: 'la danse du robot', techno: 'une danse techno', twerk: 'un twerk',
+        belly: 'une danse du ventre', flamenco: 'un flamenco', country: 'une danse country', slow: 'un slow', calm: 'une danse calme et zen',
+        silly: 'une danse rigolote', waltz: 'une valse', other: 'une danse'}
+};
 function danceName(style, language) {
-    return language === 'nl' ? DANCE_NAMES_NL[style] || 'een dans' : DANCE_NAMES[style] || 'a dance';
+    const names = DANCE_NAMES_IN[language];
+    if (names) return names[style] || names.other;
+    return DANCE_NAMES[style] || 'a dance';
 }
 // The announcement in `language` (lib/lines.js holds them).
 function danceLine(style, random, language) {
@@ -157,8 +165,8 @@ const EMOJI_CANCEL = {
     mouse: ['computer', 'click', 'keyboard'], bug: ['software', 'code', 'fix', 'computer'],
     turkey: ['country', 'istanbul', 'ankara']
 };
-// Dutch: the same pictures through Dutch words (lib/emoji-nl.js).
-const EMOJI_NL = require('./emoji-nl');
+// Dutch and French: the same pictures through their own words (lib/emoji-nl.js, lib/emoji-fr.js).
+const EMOJI_NL = require('./emoji-nl'), EMOJI_FR = require('./emoji-fr');
 const plain = require('./text').plainLetters;
 // A Dutch word and the singulars it may come from: plurals and diminutives ("honden", "hondje",
 // "katten", "bomen", "huizen", "zonnetje" -> hond, kat, boom, huis, zon).
@@ -181,33 +189,46 @@ function dutchForms(word) {
     });
     return out;
 }
+// A French word and the singular it may come from: "chats", "gâteaux" -> chat, gateau (accents
+// already dropped). A plural's singular has at least three letters.
+function frenchForms(word) {
+    const singular = word.slice(0, -1);
+    return /[sx]$/.test(word) && singular.length >= 3 ? [word, singular] : [word];
+}
+// Each language with its own word list: its words, cancel words, look-alikes and plural rules.
+const EMOJI_WORDS = {
+    nl: {list: EMOJI_NL, forms: dutchForms},
+    fr: {list: EMOJI_FR, forms: frenchForms}
+};
 // What a word or two-word term shows in `language`: {key: the emoji index term, term: the word
 // list's own term (for the cancel words)}, or null.
 function emojiTerm(term, language) {
-    if (language === 'nl') {
-        if (EMOJI_NL.NOT.indexOf(plain(term)) >= 0) return null;
-        const forms = dutchForms(plain(term));
-        for (let i = 0; i < forms.length; i++) if (EMOJI_NL.TERMS[forms[i]]) return {key: EMOJI_NL.TERMS[forms[i]], term: forms[i]};
+    const own = EMOJI_WORDS[language];
+    if (own) {
+        if (own.list.NOT.indexOf(plain(term)) >= 0) return null;
+        const forms = own.forms(plain(term));
+        for (let i = 0; i < forms.length; i++) if (own.list.TERMS[forms[i]]) return {key: own.list.TERMS[forms[i]], term: forms[i]};
         return null;
     }
     if (EMOJI[term]) return {key: term, term: term};
     const singular = term.replace(/(ies)$/, 'y').replace(/(ches|shes|xes|ses)$/, m => m.slice(0, -2)).replace(/([^s])s$/, '$1');
     return singular !== term && EMOJI[singular] ? {key: singular, term: singular} : null;
 }
-// A line's words, lower case, without "'s" (Dutch letters keep their accents).
+// A line's words, lower case, without "'s" (Dutch and French letters keep their accents).
 function wordsOf(text, language) {
-    const letters = language === 'nl' ? /[^a-z\u00e0-\u00fc]+/ : /[^a-z]+/;
+    const letters = EMOJI_WORDS[language] ? /[^a-z\u00e0-\u00ff\u0153]+/ : /[^a-z]+/;
     return String(text || '').toLowerCase().replace(/[\u2019']s\b/g, '').split(letters).filter(Boolean);
 }
 // The first word or two-word term of Jibo's line that has an eye emoji, not one of
 // options.recent (emoji index terms): {word, name, said, nth} or null; `word` is the index term,
 // `said` the term as it is in the line (words) and `nth` how many times it came before (skipped
 // as cancelled), to place the emoji there. Plurals find their singular ("dogs" -> dog).
-// options.language 'nl' reads the line as Dutch.
+// options.language 'nl' or 'fr' reads the line as Dutch or French.
 function emojiFor(text, options) {
     options = options || {};
-    const recent = options.recent || [], random = options.random || Math.random, language = options.language === 'nl' ? 'nl' : 'en';
-    const cancel = language === 'nl' ? EMOJI_NL.CANCEL : EMOJI_CANCEL;
+    const recent = options.recent || [], random = options.random || Math.random;
+    const language = EMOJI_WORDS[options.language] ? options.language : 'en';
+    const cancel = language === 'en' ? EMOJI_CANCEL : EMOJI_WORDS[language].list.CANCEL;
     const words = wordsOf(text, language);
     const lookup = term => {
         const found = emojiTerm(term, language);

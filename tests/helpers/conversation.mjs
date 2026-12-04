@@ -227,11 +227,12 @@ const touchLogs = h => h.logs.filter(e => e.kind === 'touch');
 
 const BLOCKED = name => Error('@be/noggin needs the ' + name + ' permission to do this');
 
-// A stand-in for global.dutchVoiceService: speak() runs the caller's own speech call, as the skill does.
-function dutchVoice(over = {}) {
+// A stand-in for global.dutchVoiceService or global.frenchVoiceService: speak() runs the caller's
+// own speech call, as the skill does.
+function voiceSkill(service, language, over) {
     const v = {calls: [], cancels: 0, isReady: over.ready !== false};
-    global.dutchVoiceService = {
-        apiVersion: 1, version: '0.1.0', languages: ['nl'],
+    global[service] = {
+        apiVersion: 1, version: '0.1.0', languages: [language],
         ready: () => v.isReady,
         status: () => ({state: v.isReady ? 'ready' : 'starting', reason: null}),
         speak(fn, options) { v.calls.push(options); return over.refuse ? Promise.reject(Error(over.refuse)) : Promise.resolve().then(fn); },
@@ -239,10 +240,12 @@ function dutchVoice(over = {}) {
     };
     return v;
 }
+function dutchVoice(over = {}) { return voiceSkill('dutchVoiceService', 'nl', over); }
+function frenchVoice(over = {}) { return voiceSkill('frenchVoiceService', 'fr', over); }
 function deltas(h, id, parts) {
     h.emit({type: 'response.created', response: {id}});
     for (const delta of parts) h.emit({type: 'response.output_text.delta', response_id: id, delta});
     h.emit({type: 'response.done', response: {id, status: 'completed'}});
 }
 
-export {source, audio, catalog, ttsText, labels, realtime, actions, Conversation, settings, openai, ConversationLog, Microphone, ExpressionPlayer, memoryLib, DEFAULTS, sleep, ANIMDB, harness, clips, untilListening, listening, youSay, reply, fakeSpawn, pcmBytes, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, DOFS, fakeAnimDB, cloudJetstream, fakeEye, bodyHarness, sayTwoLines, heardTurn, words, LEFT, BACK, petDB, emotion, notesSent, touchLogs, BLOCKED, dutchVoice, deltas, require};
+export {source, audio, catalog, ttsText, labels, realtime, actions, Conversation, settings, openai, ConversationLog, Microphone, ExpressionPlayer, memoryLib, DEFAULTS, sleep, ANIMDB, harness, clips, untilListening, listening, youSay, reply, fakeSpawn, pcmBytes, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, DOFS, fakeAnimDB, cloudJetstream, fakeEye, bodyHarness, sayTwoLines, heardTurn, words, LEFT, BACK, petDB, emotion, notesSent, touchLogs, BLOCKED, dutchVoice, frenchVoice, deltas, require};

@@ -113,6 +113,7 @@
         const saved = state.values[field.key];
         if (value === null ? same(saved, field.default) : same(value, saved)) delete pending[field.key];
         else pending[field.key] = value;
+        if (field.key === 'language') refreshVoiceNotes();
         updateSaveBar();
     }
     function updateSaveBar() {
@@ -399,7 +400,7 @@
             el('div', {class: 'field-text'}, [
                 el('div', {class: 'field-label', text: field.label}),
                 field.help ? el('div', {class: 'field-help', text: field.help}) : null,
-                field.key === 'language' ? dutchVoiceNote() : null,
+                field.key === 'language' ? el('div', {id: 'voice-notes'}, voiceNotes()) : null,
                 error ? el('div', {class: 'field-error', text: error}) : null
             ]),
             el('div', {class: 'field-control' + (wide && field.type === 'map' ? ' is-wide' : '')}, [control(field)])
@@ -517,15 +518,27 @@
         return out;
     }
 
-    // Whether Dutch can be spoken: the robot looked for the Dutch Voice skill when the page loaded.
-    function dutchVoiceNote() {
-        const v = state.dutchVoice || {};
-        if (v.found && v.ready) return el('div', {class: 'field-help'}, [el('span', {class: 'chip is-ok', text: 'Dutch Voice ' + (v.version || '') + ' ready'})]);
+    // Whether Dutch or French can be spoken: the robot looked for each voice skill when the page
+    // loaded. A note for the language chosen, and for each voice skill that is installed (D220).
+    const VOICE_SKILLS = [{language: 'nl', name: 'Dutch', skill: 'Dutch Voice'}, {language: 'fr', name: 'French', skill: 'French Voice'}];
+    function voiceStatus(skill) { return (state.voices || {})[skill.language] || {}; }
+    function voiceNotes() {
+        const chosen = current('language');
+        return VOICE_SKILLS.filter(skill => skill.language === chosen || voiceStatus(skill).found).map(voiceNote);
+    }
+    function voiceNote(skill) {
+        const v = voiceStatus(skill);
+        if (v.found && v.ready) return el('div', {class: 'field-help'}, [el('span', {class: 'chip is-ok', text: skill.skill + ' ' + (v.version || '') + ' ready'})]);
         if (v.found) return el('div', {class: 'field-help',
-            text: 'Dutch Voice is installed but not ready' + (v.state === 'starting' ? ' yet: it is starting.' : ' (' + (v.reason || v.state || 'unknown') + '). Until it is, Jibo speaks English.')});
+            text: skill.skill + ' is installed but not ready' + (v.state === 'starting' ? ' yet: it is starting.' : ' (' + (v.reason || v.state || 'unknown') + '). Until it is, Jibo speaks English.')});
         return el('div', {class: 'field-help', text: v.reason === 'missing'
-            ? 'Dutch Voice is not installed. Without it Jibo speaks English, and says why when Dutch is chosen.'
-            : 'This Dutch Voice does not fit this Noggin: update both. Until then Jibo speaks English.'});
+            ? skill.skill + ' is not installed. Without it Jibo speaks English, and says why when ' + skill.name + ' is chosen.'
+            : 'This ' + skill.skill + ' does not fit this Noggin: update both. Until then Jibo speaks English.'});
+    }
+    // The notes follow the language picked on the page before it is saved.
+    function refreshVoiceNotes() {
+        const box = $('voice-notes');
+        if (box) box.replaceChildren.apply(box, voiceNotes());
     }
     // ---- page ----
     // What the other tabs' scripts use (memory.js, usage.js, history.js). Each adds its panel to `panels`;

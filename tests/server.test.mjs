@@ -67,6 +67,21 @@ test('GET /api/settings: schema, values, persona with its packaged text, budget;
     } finally { await r.stop(); }
 });
 
+test('GET /api/settings: whether Dutch Voice and French Voice can speak, looked up for every page load (D169, D220)', async () => {
+    const r = await running();
+    try {
+        let state = await (await r.call('GET', '/api/settings')).json();
+        assert.equal(state.voices.nl.reason, 'missing');
+        assert.equal(state.voices.fr.reason, 'missing');
+        global.frenchVoiceService = {apiVersion: 1, version: '0.3.0', languages: ['fr'], ready: () => true, status: () => ({state: 'ready'}), speak() {}, cancel() {}};
+        settings.update(r.dir, {language: 'fr'});
+        state = await (await r.call('GET', '/api/settings')).json();
+        assert.deepEqual(state.voices.fr, {found: true, ready: true, version: '0.3.0', state: 'ready', reason: null});
+        assert.equal(state.voices.nl.found, false);
+        assert.match(state.schema.find(f => f.key === 'language').options.map(o => o.value).join(','), /^en,nl,fr$/);
+    } finally { delete global.frenchVoiceService; await r.stop(); }
+});
+
 test('POST /api/settings saves values and persona together, or nothing on any error', async () => {
     const r = await running();
     try {

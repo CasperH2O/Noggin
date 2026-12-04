@@ -108,8 +108,13 @@ function create(options) {
     // binding: a server still binding its port; close() makes it let go once bound.
     let server = null, binding = null, inventory = null;
     const sockets = new Set(), fetches = new Set();
-    // Whether the Dutch Voice skill can speak Dutch (D169): asked fresh for every page load.
-    const voiceStatus = options.voiceStatus || (() => voice.create().status());
+    // Whether the Dutch Voice and French Voice skills can speak (D169, D220): asked fresh for every
+    // page load. {nl: status, fr: status}.
+    const voiceStatus = options.voiceStatus || (() => {
+        const out = {};
+        Object.keys(voice.VOICES).forEach(language => { out[language] = voice.create({language: language}).status(); });
+        return out;
+    });
     const costs = options.usage || usage.create({request: options.usageRequest, now: () => now().getTime(), local: local, log: log});
     // Set when a saved admin key turned out to have write access and was deleted (D62).
     let removedAdminKey = false;
@@ -118,14 +123,14 @@ function create(options) {
     function state() {
         const dir = dataDir(), view = settings.publicView(dir), persona = settings.persona(dir);
         const config = Object.assign({}, view.values);
-        // As a conversation would start: English while Dutch Voice is not ready (D172).
-        const language = voice.create().choose(config.language).language;
+        // As a conversation would start: English while its voice skill is not ready (D172).
+        const language = voice.create({language: config.language}).choose(config.language).language;
         const chars = realtime.forConfig(config, persona, realtime.memorySetup(config), language).length;
         const limits = {}, packaged = {};
         Object.keys(settings.PERSONA).forEach(name => { limits[name] = settings.PERSONA[name].max; packaged[name] = settings.packaged(name); });
         return {version: version, schema: settings.schemaView(), values: view.values, key: view.key, adminKey: view.adminKey, problems: view.problems, broken: view.broken,
             persona: {soul: persona.soul, identity: persona.identity, facts: persona.facts, edited: persona.edited, max: limits, packaged: packaged},
-            budget: {chars: chars, recommended: BUDGET}, dutchVoice: voiceStatus()};
+            budget: {chars: chars, recommended: BUDGET}, voices: voiceStatus()};
     }
 
     // POST /api/settings {values, persona}: both are checked before either is saved. A new admin

@@ -88,7 +88,7 @@ test('persona budget: a default conversation stays within the page\'s recommenda
     const config = {};
     settings.SCHEMA.forEach(s => { config[s.key] = s.default; });
     const memory = realtime.memorySetup(config);
-    ['en', 'nl'].forEach(language => {
+    ['en', 'nl', 'fr'].forEach(language => {
         const text = realtime.forConfig(config, p, memory, language);
         assert.ok(text.length <= budget, language + ': the default instructions are ' + text.length + ' characters (about ' + Math.round(text.length / 4) + ' tokens); the page recommends ' + budget);
         // Every cloud feature on adds a few words naming what the cloud can do.
@@ -245,7 +245,7 @@ test('session note: a Dutch refusal while the session is set up sends the Englis
     }});
     const ended = h.talk.open();
     while (!release) await sleep(5);
-    h.talk.dutchFailed('dutch_voice_not_ready', {});
+    h.talk.voiceFailed('dutch_voice_not_ready', {});
     assert.equal(h.sent.filter(e => e.type === 'conversation.item.create').length, 0, 'nothing before the session is set up');
     release();
     await untilListening(h);

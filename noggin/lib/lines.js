@@ -2,11 +2,11 @@
 // Noggin: everything Jibo says as fixed text, in each language he speaks. The model's own replies
 // come in the conversation's language; these are the lines Noggin says itself: trouble, the
 // budget heads-up, the dance announcements and the default greeting and comeback line.
-// Plain words only: they are spoken like any other line, Dutch through the Dutch Voice skill
-// (lib/voice.js). Node 6 / Chrome 53: ES2015 only.
+// Plain words only: they are spoken like any other line, Dutch and French through their voice
+// skill (lib/voice.js). Node 6 / Chrome 53: ES2015 only.
 'use strict';
 
-const LANGUAGES = ['en', 'nl'];
+const LANGUAGES = ['en', 'nl', 'fr'];
 
 const LINES = {
     en: {
@@ -27,9 +27,11 @@ const LINES = {
         lostThread: 'Oops, I lost my train of thought. Could you say that again?',
         budget: 'Heads up: my thinking money for this month is nearly used up. Ask a grown-up to have a look.',
         micFailed: 'Sorry, I can\'t hear anything right now. Let\'s try again later.',
-        // Only ever said in English: Dutch is what is missing or failing (D172).
-        dutchMissing: 'My Dutch voice isn\'t ready, so let\'s talk in English for now.',
-        dutchFailed: 'Sorry, my Dutch voice isn\'t working right now. Let\'s go on in English.',
+        // Only ever said in English: the other voice is what is missing or failing (D172, D220).
+        'voiceMissing.nl': 'My Dutch voice isn\'t ready, so let\'s talk in English for now.',
+        'voiceFailed.nl': 'Sorry, my Dutch voice isn\'t working right now. Let\'s go on in English.',
+        'voiceMissing.fr': 'My French voice isn\'t ready, so let\'s talk in English for now.',
+        'voiceFailed.fr': 'Sorry, my French voice isn\'t working right now. Let\'s go on in English.',
         'dance.funk': ['Time to get funky!', 'Here comes the funk!', 'Feel the groove!'],
         'dance.pop': ['Here is my pop dance!', 'Pop star mode!', 'This one is catchy!'],
         'dance.robot': ['Here is my robot dance!', 'Robot mode: on!', 'Beep boop, robot dance!'],
@@ -75,6 +77,39 @@ const LINES = {
         'dance.silly': ['Hier is een gekke!', 'Deze is mal!', 'Probeer niet te lachen!'],
         'dance.waltz': ['Mag ik deze dans van je?', 'Hier is mijn wals!', 'Een kleine wals!'],
         'dance.other': ['Daar gaan we!']
+    },
+    // French (D220): "tu", as the Dutch lines say "je" to the family.
+    fr: {
+        greeting: 'Salut !',
+        comeback: 'Autre chose ?',
+        'trouble.no_key': 'J\'ai besoin d\'un cerveau avant qu\'on puisse parler. Scanne le code sur mon écran pour m\'en donner un.',
+        'trouble.key_refused': 'Ma clé OpenAI ne marche plus. Scanne le code sur mon écran pour arranger ça.',
+        'trouble.settings': 'Mes réglages ont besoin d\'un petit coup d\'œil. Scanne le code sur mon écran.',
+        'trouble.no_credit': 'Je n\'ai plus d\'argent pour réfléchir. Demande à un adulte de recharger mon compte OpenAI.',
+        'trouble.no_internet': 'Je n\'arrive pas à joindre Internet pour l\'instant. Est-ce que le wifi marche ?',
+        'trouble.openai_down': 'Mon cerveau est injoignable pour l\'instant. On réessaie dans un petit moment.',
+        'trouble.rate_limited': 'J\'ai besoin d\'une minute pour reprendre mon souffle.',
+        'trouble.permission': 'Je n\'ai pas le droit de faire ça. Un adulte peut me réinstaller dans BEacon et accepter ce dont j\'ai besoin.',
+        'trouble.permission_network': 'Je n\'ai pas le droit de joindre cette adresse. Un adulte peut la changer sur ma page de réglages.',
+        'trouble.unknown': 'Désolé, je n\'arrive pas à réfléchir correctement pour l\'instant. On se reparle un peu plus tard.',
+        ready: 'C\'est bon ! On peut parler.',
+        later: 'Je serai là quand tu voudras.',
+        lostThread: 'Oups, j\'ai perdu le fil. Tu peux répéter ?',
+        budget: 'Attention : mon argent pour réfléchir est presque épuisé ce mois-ci. Demande à un adulte d\'y jeter un œil.',
+        micFailed: 'Désolé, je n\'entends rien pour l\'instant. On réessaiera plus tard.',
+        'dance.funk': ['C\'est l\'heure du funk !', 'Voici le funk !', 'Ressens le groove !'],
+        'dance.pop': ['Voici ma danse pop !', 'Mode star de la pop !', 'Celle-ci est entraînante !'],
+        'dance.robot': ['Voici ma danse du robot !', 'Mode robot : activé !', 'Bip bop, danse du robot !'],
+        'dance.techno': ['Monte le son !', 'Place à la fête !', 'Voici ma danse techno !'],
+        'dance.twerk': ['Regarde-moi twerker !', 'Ça bouge !', 'Voici mon twerk !'],
+        'dance.belly': ['Voici ma danse du ventre !', 'C\'est l\'heure de la danse du ventre !', 'Regarde ces pas !'],
+        'dance.flamenco': ['Olé !', 'Voici mon flamenco !', 'Un petit flamenco !'],
+        'dance.country': ['Yihaa !', 'Enfile tes bottes !', 'Voici ma danse country !'],
+        'dance.slow': ['Voici un slow.', 'Quelque chose de doux.', 'C\'est l\'heure d\'un slow.'],
+        'dance.calm': ['Quelque chose de calme.', 'Très zen.', 'Une petite danse paisible.'],
+        'dance.silly': ['En voici une rigolote !', 'Celle-ci est loufoque !', 'Essaie de ne pas rire !'],
+        'dance.waltz': ['Tu m\'accordes cette danse ?', 'Voici ma valse !', 'Une petite valse !'],
+        'dance.other': ['C\'est parti !']
     }
 };
 
@@ -85,8 +120,8 @@ function say(key, language, random) {
     if (!Array.isArray(value)) return value === undefined ? '' : value;
     return value[Math.min(value.length - 1, Math.floor((random || Math.random)() * value.length))];
 }
-// The greeting and comeback line follow the language when they were not edited (D170): a Dutch
-// default heard in an English conversation (the Dutch voice not ready) becomes the English one.
+// The greeting and comeback line follow the language when they were not edited (D170): a Dutch or
+// French default heard in an English conversation (its voice not ready) becomes the English one.
 function firstLine(key, value, language) {
     const lang = known(language);
     return LANGUAGES.some(other => other !== lang && LINES[other][key] === value) ? LINES[lang][key] : value;

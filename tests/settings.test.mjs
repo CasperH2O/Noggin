@@ -418,7 +418,7 @@ test('language: English by default; the greeting and comeback line follow it whi
     settings.update(dir, {greeting: 'Hallo allemaal'});
     settings.update(dir, {language: 'nl'});
     assert.equal(settings.load(dir).config.greeting, 'Hallo allemaal');
-    assert.equal(settings.update(dir, {language: 'fr'}).ok, false, 'only English or Dutch');
+    assert.equal(settings.update(dir, {language: 'de'}).ok, false, 'only English, Dutch or French');
 });
 
 test('localSkills: a list saved with a switch per timer tool is read as the timers switch, without a problem (D185)', () => {

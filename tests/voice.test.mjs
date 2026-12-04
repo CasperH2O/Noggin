@@ -92,3 +92,36 @@ test('a Dutch Voice that never answers is given up after the call\'s limit plus 
     assert.equal(voice.refused(Error('http_no_answer')), true);
     assert.equal(voice.refused(Error('dutch_voice_timeout')), false);
 });
+
+test('French Voice: its own service, error names and reasons; Dutch Voice is never asked for French (D220)', async () => {
+    const french = service({languages: ['fr']});
+    let asked = null;
+    const v = voice.create({language: 'fr', service: () => french.api});
+    assert.equal(v.language, 'fr'); assert.equal(v.name, 'french'); assert.equal(v.label, 'French');
+    assert.deepEqual(v.choose('fr'), {language: 'fr', missing: null});
+    assert.deepEqual(v.choose('nl'), {language: 'en', missing: null}, 'a voice speaks only its own language');
+    assert.deepEqual(voice.create({language: 'fr', service: () => service().api}).choose('fr'), {language: 'en', missing: 'no_french'}, 'a Dutch-only service');
+    await assert.rejects(voice.create({language: 'fr', service: () => null}).speak(() => {}, 1000), /^Error: french_voice_missing$/);
+    assert.equal(await v.speak(() => 'dit', 5000), 'dit');
+    assert.deepEqual(french.calls, [{limitMs: 5000}]);
+    // Without a test lookup each language reads its own global.
+    global.dutchVoiceService = {get apiVersion() { asked = 'dutch'; return 1; }};
+    try {
+        assert.equal(voice.create({language: 'fr'}).status().reason, 'missing');
+        assert.equal(asked, null);
+    } finally { delete global.dutchVoiceService; }
+    assert.equal(voice.create().language, 'nl', 'Dutch when no language is given');
+    assert.equal(voice.create({language: 'en'}).choose('en').language, 'en');
+    assert.equal(voice.voiced('fr'), true); assert.equal(voice.voiced('nl'), true); assert.equal(voice.voiced('en'), false);
+    for (const reason of ['french_voice_missing', 'french_voice_not_ready', 'french_voice_busy', 'french_voice_no_french', 'french_voice_speak_failed'])
+        assert.equal(voice.refused(Error(reason)), true, reason);
+    for (const reason of ['french_voice_timeout', 'french_voice_cancelled', 'french_voice_no_answer', 'french_voice_no_function'])
+        assert.equal(voice.refused(Error(reason)), false, reason);
+});
+
+test('readLabel: [fr] is a label too', () => {
+    assert.deepEqual(voice.readLabel('[fr] Salut'), {language: 'fr', length: 5});
+    assert.deepEqual(voice.readLabel('[commentary] [FR] Bien sûr'), {language: 'fr', length: 18});
+    for (const start of ['[f', '[fr', '[commentary] [f']) assert.equal(voice.readLabel(start), null, JSON.stringify(start));
+    assert.deepEqual(voice.readLabel('[fra] Salut'), {language: null, length: 0});
+});
