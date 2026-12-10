@@ -178,25 +178,29 @@ const methods = {
         try { if (acts.handover) acts.handover({tool: call.name, target: plan.target, args: plan.args, comeback: plan.comeback, pairs: this.pairs.slice()}); }
         catch (_) {}
         const wait = this.config.actionTimeoutMs;
-        if (cloud) {
-            // Speech drops a mimicked turn while the hotword is off: give it back first, at most 1.5 s.
-            // Not returned, so a cloud call that never answers cannot hold up the speech chain.
-            const hotword = this.hotword; this.hotword = null;
-            const released = hotword ? Promise.race([Promise.resolve().then(() => hotword.release()).catch(() => {}), delay(1500)]) : Promise.resolve();
-            released.then(() => {
-                if (!this.active || this.handover !== state) return;
-                if (!acts.cloud) return failed('Jibo\'s cloud is not available');
-                this.handoverTimer = setTimeout(() => failed('Jibo\'s cloud did not answer'), wait);
-                Promise.resolve().then(() => acts.cloud(plan.phrase))
-                    .catch(error => failed('Jibo\'s cloud could not be asked: ' + String(error && error.message || error).slice(0, 100)));
-            });
-            return;
-        }
-        // An app from the `openApps` setting that is not installed: say so at once (Be would only log it).
-        if (plan.check && acts.installed && !acts.installed(plan.target)) return failed('that app is not installed on Jibo');
-        this.handoverTimer = setTimeout(() => failed(plan.target === apps.CLOCK ? 'the clock did not open' : 'it did not open'), wait);
-        try { acts.redirect(plan.target, plan.options); }
-        catch (error) { failed('could not open ' + plan.target + ': ' + String(error && error.message || error).slice(0, 100)); }
+        // The last expression ends first, so it cannot play over the next skill's own pose (D229).
+        return this.untilStill(this.constructor.FINISH_MS).then(() => {
+            if (!this.active || this.handover !== state) return;
+            if (cloud) {
+                // Speech drops a mimicked turn while the hotword is off: give it back first, at most 1.5 s.
+                // Not returned, so a cloud call that never answers cannot hold up the speech chain.
+                const hotword = this.hotword; this.hotword = null;
+                const released = hotword ? Promise.race([Promise.resolve().then(() => hotword.release()).catch(() => {}), delay(1500)]) : Promise.resolve();
+                released.then(() => {
+                    if (!this.active || this.handover !== state) return;
+                    if (!acts.cloud) return failed('Jibo\'s cloud is not available');
+                    this.handoverTimer = setTimeout(() => failed('Jibo\'s cloud did not answer'), wait);
+                    Promise.resolve().then(() => acts.cloud(plan.phrase))
+                        .catch(error => failed('Jibo\'s cloud could not be asked: ' + String(error && error.message || error).slice(0, 100)));
+                });
+                return;
+            }
+            // An app from the `openApps` setting that is not installed: say so at once (Be would only log it).
+            if (plan.check && acts.installed && !acts.installed(plan.target)) return failed('that app is not installed on Jibo');
+            this.handoverTimer = setTimeout(() => failed(plan.target === apps.CLOCK ? 'the clock did not open' : 'it did not open'), wait);
+            try { acts.redirect(plan.target, plan.options); }
+            catch (error) { failed('could not open ' + plan.target + ': ' + String(error && error.message || error).slice(0, 100)); }
+        });
     },
 };
 module.exports = methods;

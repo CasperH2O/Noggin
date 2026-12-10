@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {source, catalog, realtime, actions, DEFAULTS, sleep, ANIMDB, harness, untilListening, listening, youSay, reply, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, cloudJetstream, require} from './helpers/conversation.mjs';
+import {source, catalog, realtime, actions, Conversation, DEFAULTS, sleep, ANIMDB, fakeAnimDB, harness, untilListening, listening, youSay, reply, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, cloudJetstream, require} from './helpers/conversation.mjs';
 
 // ---- actions ----
 test('actions: tools go in session.update, open_app with the built-in apps and the openApps setting\'s extras; no tools without actions', async () => {
@@ -482,6 +482,49 @@ test('go_to_sleep and look_away leave for @be/idle with the intent Jibo\'s own c
         h.jibo.jetstream.events.skillSwitch.fire();
         assert.equal(await ended, 'leaves', name + ' ends the conversation');
     }
+});
+
+test('a handover waits for the expression still playing, and closing for it does not centre Jibo (D229)', async () => {
+    for (const name of ['go_to_sleep', 'look_away']) {
+        // A goodbye emoji that is still on when the model's call arrives: idle opens only after it ended.
+        const db = fakeAnimDB({}, 250), acts = fakeActions();
+        const h = await listening({actions: acts, animDB: db.animDB, expression: db.expression, config: {greeting: ''}});
+        await youSay(h, 'please ' + name.replace(/_/g, ' '));
+        const clip = h.talk.player.play('Emoji_Moon_01'); await clip.started;
+        callReply(h, 'r1', 'Goodnight!', [[name, {}]]);
+        await until(() => h.logs.some(e => e.kind === 'handover'));
+        await sleep(100);
+        assert.equal(acts.redirects.length, 0, name + ': not while the clip plays');
+        await until(() => acts.redirects.length === 1);
+        assert.ok(!h.talk.player.busy(), name + ': the clip had ended first');
+        h.jibo.jetstream.events.skillSwitch.fire();
+        await h.talk.closing;
+        assert.equal(db.centred.length, 0, name + ': nothing re-centred over the next skill\'s pose');
+    }
+    // A clip that never ends: the wait is capped, the clip is stopped, and still nothing is centred.
+    const before = Conversation.FINISH_MS; Conversation.FINISH_MS = 150;
+    try {
+        const db = fakeAnimDB({}, 60000), acts = fakeActions();
+        const h = await listening({actions: acts, animDB: db.animDB, expression: db.expression, config: {greeting: ''}});
+        await youSay(h, 'go to sleep');
+        const clip = h.talk.player.play('Emoji_Moon_01'); await clip.started;
+        callReply(h, 'r1', 'Goodnight!', [['go_to_sleep', {}]]);
+        await until(() => acts.redirects.length === 1);
+        h.jibo.jetstream.events.skillSwitch.fire();
+        await h.talk.closing;
+        assert.equal(await clip.done, 'closed');
+        assert.equal(db.centred.length, 0);
+    } finally { Conversation.FINISH_MS = before; }
+    // Closed during the wait (a swipe, "Hey Jibo"): the other skill is never opened.
+    const db = fakeAnimDB({}, 400), acts = fakeActions();
+    const h = await listening({actions: acts, animDB: db.animDB, expression: db.expression, config: {greeting: ''}});
+    await youSay(h, 'go to sleep');
+    const clip = h.talk.player.play('Emoji_Moon_01'); await clip.started;
+    callReply(h, 'r1', 'Goodnight!', [['go_to_sleep', {}]]);
+    await until(() => h.logs.some(e => e.kind === 'handover'));
+    await h.talk.close('swipe');
+    await sleep(500);
+    assert.equal(acts.redirects.length, 0);
 });
 
 test('open_app: an extra app that is not installed fails at once, without waiting for the timeout', async () => {
