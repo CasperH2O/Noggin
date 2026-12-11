@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {source, catalog, realtime, actions, Conversation, DEFAULTS, sleep, ANIMDB, fakeAnimDB, harness, untilListening, listening, youSay, reply, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, cloudJetstream, require} from './helpers/conversation.mjs';
 
+const wake = require(path.join(source, 'noggin/lib/wake.js'));
+
 // ---- actions ----
 test('actions: tools go in session.update, open_app with the built-in apps and the openApps setting\'s extras; no tools without actions', async () => {
     const h = await listening({actions: fakeActions(), config: {cloudSkills: [], openApps: {stargazer: '@be/stargazer', bad: 'rm -rf'}}});
@@ -525,6 +527,57 @@ test('a handover waits for the expression still playing, and closing for it does
     await h.talk.close('swipe');
     await sleep(500);
     assert.equal(acts.redirects.length, 0);
+});
+
+test('"Hey Jibo" over a Jibo Noggin put to sleep plays the wake-up before the greeting, once (D233)', async () => {
+    const asleepThenHey = async over => {
+        const acts = fakeActions();
+        const a = await listening(Object.assign({actions: acts, config: {greeting: ''}}, over || {}));
+        await youSay(a, 'go to sleep');
+        callReply(a, 'r1', '', [['go_to_sleep', {}]]);
+        await until(() => acts.redirects.length === 1);
+        a.jibo.jetstream.events.skillSwitch.fire();
+        await a.talk.closing;
+    };
+    const wakeNames = db => db.played.map(p => p.name).filter(n => /^Wake_Up/.test(n));
+    wake.clear();
+    await asleepThenHey();
+    const db = fakeAnimDB({}, 40);
+    const hey = await listening({heyJibo: {heardAt: Date.now()}, animDB: db.animDB, expression: db.expression});
+    assert.deepEqual(wakeNames(db), ['Wake_Up_02']);
+    const clip = hey.logs.find(e => e.kind === 'anim' && e.via === 'wake'), first = hey.logs.find(e => e.kind === 'speak');
+    assert.ok(clip && first && clip.end <= first.at, 'the greeting starts after the wake-up');
+    hey.talk.close();
+    // Used up: the next "Hey Jibo" finds Jibo awake.
+    const again = fakeAnimDB({}, 40);
+    (await listening({heyJibo: {heardAt: Date.now()}, animDB: again.animDB, expression: again.expression})).talk.close();
+    assert.deepEqual(wakeNames(again), []);
+    // Not when another way woke Jibo first (any open that is not "Hey Jibo"), nor ten minutes later.
+    await asleepThenHey();
+    (await listening({animDB: fakeAnimDB().animDB})).talk.close();
+    const touched = fakeAnimDB({}, 40);
+    (await listening({heyJibo: {heardAt: Date.now()}, animDB: touched.animDB, expression: touched.expression})).talk.close();
+    assert.deepEqual(wakeNames(touched), []);
+    wake.asleep(Date.now() - wake.FRESH_MS - 1000);
+    const late = fakeAnimDB({}, 40);
+    (await listening({heyJibo: {heardAt: Date.now()}, animDB: late.animDB, expression: late.expression})).talk.close();
+    assert.deepEqual(wakeNames(late), []);
+});
+
+test('a go_to_sleep that never opens idle leaves no wake-up behind, and a missing wake clip centres Jibo (D233)', async () => {
+    wake.clear();
+    const acts = fakeActions({redirect: () => { throw Error('no'); }});
+    const a = await listening({actions: acts, config: {greeting: '', actionTimeoutMs: 100}});
+    await youSay(a, 'go to sleep');
+    callReply(a, 'r1', '', [['go_to_sleep', {}]]);
+    await until(() => acts.failed === 1);
+    a.talk.close();
+    const db = fakeAnimDB({}, 40);
+    (await listening({heyJibo: {heardAt: Date.now()}, animDB: db.animDB, expression: db.expression})).talk.close();
+    assert.ok(!db.played.some(p => /^Wake_Up/.test(p.name)));
+    let centred = null;
+    await wake.play({play: () => ({done: Promise.resolve('missing')}), centre: options => { centred = options; return Promise.resolve(true); }});
+    assert.deepEqual(centred, {force: true});
 });
 
 test('open_app: an extra app that is not installed fails at once, without waiting for the timeout', async () => {

@@ -7,7 +7,7 @@
 const voice = require('./voice');
 const catalog = require('./catalog'), ttsText = require('./tts-text'), actions = require('./actions'), clock = require('./clock'), apps = require('./apps');
 const delay = require('./timing').delay;
-const heyJibo = require('./hey-jibo');
+const heyJibo = require('./hey-jibo'), wake = require('./wake');
 
 const MAX_ROUNDS = 2;        // tool rounds in a row before the model must answer without one
 const RECENT_DANCES = 3;     // no dance again within this many dances (unless asked for "again")
@@ -162,7 +162,7 @@ const methods = {
         this.log.write({kind: 'handover', turn: turn.n, tool: call.name, target: plan.target, comeback: plan.comeback, phrase: cloud ? plan.phrase : undefined});
         const failed = error => {
             if (!this.active || this.handover !== state) return;
-            this.handover = null; clearTimeout(this.handoverTimer);
+            this.handover = null; clearTimeout(this.handoverTimer); wake.clear();
             try { if (acts.handoverFailed) acts.handoverFailed(); } catch (_) {}
             // The cloud path gave the hotword back: the conversation goes on, so take it again.
             if (cloud && !this.hotword) this.hotwordOff();
@@ -198,6 +198,8 @@ const methods = {
             // An app from the `openApps` setting that is not installed: say so at once (Be would only log it).
             if (plan.check && acts.installed && !acts.installed(plan.target)) return failed('that app is not installed on Jibo');
             this.handoverTimer = setTimeout(() => failed(plan.target === apps.CLOCK ? 'the clock did not open' : 'it did not open'), wait);
+            // Remembered, so a "Hey Jibo" soon after wakes him properly (D233).
+            if (call.name === 'go_to_sleep') wake.asleep(this.now());
             try { acts.redirect(plan.target, plan.options); }
             catch (error) { failed('could not open ' + plan.target + ': ' + String(error && error.message || error).slice(0, 100)); }
         });

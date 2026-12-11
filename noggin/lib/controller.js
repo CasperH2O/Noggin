@@ -16,7 +16,7 @@ const catalog = require('./catalog'), ttsText = require('./tts-text'), realtime 
 const actions = require('./actions'), trouble = require('./trouble'), ExpressionPlayer = require('./expression');
 const voice = require('./voice'), lines = require('./lines');
 const delay = require('./timing').delay, subscribe = require('./events').subscribe;
-const AudioClock = require('./audio-clock'), heyJibo = require('./hey-jibo');
+const AudioClock = require('./audio-clock'), heyJibo = require('./hey-jibo'), wake = require('./wake');
 // Conversation's methods, by topic; mixed into the class below.
 const micMethods = require('./conversation-mic'), lineMethods = require('./conversation-lines'), toolMethods = require('./conversation-tools');
 const senseMethods = require('./conversation-senses');
@@ -147,10 +147,13 @@ class Conversation {
         this.watchSenses();
         // Opened from the menu, the menu view would stay: Jibo's own eye for the conversation.
         const eye = ExpressionPlayer.showEye(jibo).then(result => { this.mark('eye'); this.boot.eye = result; });
+        // "Hey Jibo" over a Jibo Noggin put to sleep: his idle skill plays no wake-up for it (D233).
+        const wakeNeeded = wake.take(this.now()) && !!this.heyJibo;
+        const awake = wakeNeeded ? eye.then(() => this.active ? wake.play(this.player).then(() => this.mark('woken')) : null) : eye;
         // The rest starts side by side; Jibo listens when all of it is done.
         const hotword = this.startHotwordOff();
         const first = this.firstLine = this.firstLineText();
-        const greeted = (first ? eye.then(() => this.sayFirstLine(first)) : eye).then(() => this.sayVoiceMissing()).then(() => this.sayNotice());
+        const greeted = (first ? awake.then(() => this.sayFirstLine(first)) : awake).then(() => this.sayVoiceMissing()).then(() => this.sayNotice());
         // A failure waits for the greeting, so Jibo finishes his "Hi!" before he apologises.
         const afterGreeting = promise => promise.catch(error => greeted.then(() => { throw error; }));
         // The classifier does not need the realtime session: its slow first answers (D93) happen
