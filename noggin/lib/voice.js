@@ -94,7 +94,9 @@ function create(options) {
 // The voiced languages whose skill is missing or not ready now, such as ['fr'] with only Dutch Voice
 // installed (D232). lookup(code) gives that language's published service (for tests; default: the global).
 function missing(lookup) {
-    return Object.keys(VOICES).filter(code => !create({language: code, service: lookup ? () => lookup(code) : undefined}).status().ready);
+    return Object.keys(VOICES).filter(code => {
+        try { return !create({language: code, service: lookup ? () => lookup(code) : undefined}).status().ready; } catch (_) { return true; }
+    });
 }
 
 // A reply's language label at the start of its text (D171, D220): "[nl]", "[fr]" or "[en]". Returns

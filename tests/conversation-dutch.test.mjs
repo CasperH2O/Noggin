@@ -301,6 +301,7 @@ test('transcription hints leave out a language whose voice skill is missing or n
     assert.deepEqual(voiceLib.missing(code => code === 'nl' ? ready : undefined), ['fr'], 'only Dutch Voice is there');
     assert.deepEqual(voiceLib.missing(code => code === 'nl' ? Object.assign({}, ready, {ready: () => false}) : undefined), ['nl', 'fr'], 'not ready counts as missing');
     assert.deepEqual(voiceLib.missing(() => undefined), ['nl', 'fr']);
+    assert.deepEqual(voiceLib.missing(() => ({get apiVersion() { throw Error('broken service'); }})), ['nl', 'fr'], 'a service that throws counts as missing');
     const config = {transcribeModel: 'gpt-transcribe', transcribeLanguages: ['en', 'nl', 'fr']};
     assert.deepEqual(realtime.transcription(config).languages, ['en', 'nl', 'fr'], 'without the list of missing ones nothing is left out');
     assert.deepEqual(realtime.transcription(config, ['fr']).languages, ['en', 'nl']);
