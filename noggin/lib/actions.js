@@ -96,7 +96,7 @@ const VOICES = {
     skill: {tool: 'Call it without saying anything first: another of Jibo\'s skills takes over at once and says it out loud; afterwards do not repeat or sum up what it said.',
         you: 'call the tool without saying anything first: another of your skills takes over at once and says it out loud; when you are back, do not repeat or sum up what it said.'},
     leaves: {tool: 'Say a short goodbye first and call this in the same reply: this ends the conversation, and saying it without calling does nothing.',
-        you: 'say a short goodbye first and call the tool in that same reply; the conversation ends there.'}
+        you: 'say a short goodbye and call it; the conversation ends.'}
 };
 const CLOCK_ABILITY = 'use your timer and alarm';
 const MEMORY_ABILITY = 'keep, forget and look up memories';

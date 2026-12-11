@@ -320,8 +320,8 @@ test('cloud tools: the instructions name only the enabled ones', () => {
     const one = actions.rules({cloudSkills: ['weather']});
     assert.match(one, /ask your cloud for weather, play songs/);
     assert.match(one, /use_skill, play_game, open_app and your cloud tools, call the tool without saying anything first/);
-    assert.match(one, /For play_music, play_radio, go_to_sleep and look_away, say a short goodbye first/);
-    assert.match(one, /say a short goodbye first and call the tool in that same reply/);
+    assert.match(one, /For play_music, play_radio, go_to_sleep and look_away, say a short goodbye/);
+    assert.match(one, /say a short goodbye and call it; the conversation ends\./);
     assert.doesNotMatch(one, /news|joke|surprise|calendar|commute|personal report/);
     const all = actions.rules({cloudSkills: Object.keys(actions.CLOUD)});
     assert.match(all, /ask your cloud for weather, news, your calendar, commute, a personal report, a joke, a surprise and pictures of things/);
