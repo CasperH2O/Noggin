@@ -58,7 +58,7 @@ const SCHEMA = [
         help: 'Turns your words into text for the log and Jibo\'s skills.'},
     // Follows the conversation language while unchanged: French brings French (D220).
     {key: 'transcribeLanguages', type: 'set', default: ['en', 'nl'], defaults: {fr: ['en', 'fr']}, tab: 'brain', group: 'Models', label: 'Languages spoken',
-        help: 'Tells the transcription model which languages to expect, so it does not mishear one as another. None: it guesses. Unchanged, it is English and French when Jibo speaks French, else English and Dutch. Only gpt-transcribe and gpt-live-transcribe use this.',
+        help: 'Tells the transcription model which languages to expect, so it does not mishear one as another. None: it guesses. Unchanged, it is English and French when Jibo speaks French, else English and Dutch. A language whose voice skill is not installed or ready is left out. Only gpt-transcribe and gpt-live-transcribe use this.',
         options: realtime.LANGUAGES},
     {key: 'turnDetection', type: 'enum', default: 'semantic_vad', tab: 'brain', group: 'Models', label: 'When you are done talking',
         help: 'Semantic waits for the end of a thought; silence waits for a pause.',

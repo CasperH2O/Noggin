@@ -81,6 +81,8 @@ class Conversation {
         this.voice = deps.voice || voice.create({language: this.config.language});
         const chosen = deps.language || this.voice.choose(this.config.language);
         this.language = chosen.language; this.voiceMissing = chosen.missing; this.englishNow = false; this.englishSwitched = false;
+        // Languages whose voice skill is not there are not offered to the transcription model (D232).
+        this.noVoice = deps.noVoice || voice.missing();
         this.voiceLines = 0;   // lines being said through the voice skill
         this.englishNoteRt = null;
         // Lines said per language, for the Usage tab (D171): {nl, en} or {fr, en}.
@@ -119,7 +121,7 @@ class Conversation {
         const jibo = this.jibo, config = this.config;
         this.log.write({kind: 'session', version: this.version || undefined, realtimeModel: config.realtimeModel,
             reasoning: realtime.reasoningEffort(config), transcribeModel: config.transcribeModel,
-            transcribeLanguages: realtime.transcription(config).languages || null, turnDetection: config.turnDetection,
+            transcribeLanguages: realtime.transcription(config, this.noVoice).languages || null, turnDetection: config.turnDetection,
             classifierModel: config.expressions ? config.classifierModel : null, actions: !!this.acts, resumed: this.resume ? this.resume.tool || true : undefined,
             language: this.language, [this.voice.name + '_missing']: this.voiceMissing || undefined,
             persona: this.persona || undefined,
@@ -252,7 +254,7 @@ class Conversation {
             const update = withReasoning => {
                 const updated = this.waitFor(['session.updated'], 10000);
                 const sessionConfig = withReasoning ? config : Object.assign({}, config, {realtimeReasoning: 'default'});
-                rt.send(realtime.sessionUpdate(sessionConfig, this.instructions, this.acts ? actions.tools(config) : null));
+                rt.send(realtime.sessionUpdate(sessionConfig, this.instructions, this.acts ? actions.tools(config) : null, this.noVoice));
                 return updated;
             };
             const asked = !this.reasoningRefused && !!realtime.reasoningEffort(config);

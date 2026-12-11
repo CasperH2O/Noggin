@@ -18,10 +18,11 @@ function languageName(code) {
 function labelled(language) { return language === 'nl' || language === 'fr'; }
 // Only these models take a `languages` list; others get no hint rather than a refused session (D109).
 const LANGUAGE_MODELS = /^gpt-(live-)?transcribe(-|$)/;
-function transcription(config) {
+// missing: languages left out because their voice skill is not there (voice.missing(), D232).
+function transcription(config, missing) {
     const out = {model: config.transcribeModel, prompt: TRANSCRIBE_HINT};
     const known = LANGUAGES.map(l => l.value);
-    const wanted = Array.isArray(config.transcribeLanguages) ? config.transcribeLanguages.filter(code => known.indexOf(code) >= 0) : [];
+    const wanted = Array.isArray(config.transcribeLanguages) ? config.transcribeLanguages.filter(code => known.indexOf(code) >= 0 && (missing || []).indexOf(code) < 0) : [];
     if (wanted.length && LANGUAGE_MODELS.test(String(config.transcribeModel || ''))) out.languages = wanted;
     return out;
 }
@@ -38,15 +39,15 @@ function reasoningEffort(config) {
     return wanted;
 }
 // session.update for text-out voice turns (GA realtime schema).
-// `tools`: the function tools Noggin offers (lib/actions.js), or none.
-function sessionUpdate(config, instructions, tools) {
+// `tools`: the function tools Noggin offers (lib/actions.js), or none; `missing`: see transcription().
+function sessionUpdate(config, instructions, tools, missing) {
     const session = {
         type: 'realtime',
         output_modalities: ['text'],
         instructions: instructions,
         audio: {input: {
             format: {type: 'audio/pcm', rate: RATE},
-            transcription: transcription(config),
+            transcription: transcription(config, missing),
             turn_detection: {type: config.turnDetection}
         }}
     };

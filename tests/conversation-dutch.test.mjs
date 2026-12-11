@@ -294,3 +294,27 @@ test('greeting and comeback lines: one of the conversation language\'s own lines
     assert.equal(lines.pickLine('t', [], () => 0), '');
     assert.equal(lines.pickLine('t', undefined, () => 0), '');
 });
+
+test('transcription hints leave out a language whose voice skill is missing or not ready (D232)', async () => {
+    const voiceLib = require(path.join(source, 'noggin/lib/voice.js'));
+    const ready = {apiVersion: 1, languages: ['nl'], ready: () => true, speak() {}, status: () => ({state: 'ready'})};
+    assert.deepEqual(voiceLib.missing(code => code === 'nl' ? ready : undefined), ['fr'], 'only Dutch Voice is there');
+    assert.deepEqual(voiceLib.missing(code => code === 'nl' ? Object.assign({}, ready, {ready: () => false}) : undefined), ['nl', 'fr'], 'not ready counts as missing');
+    assert.deepEqual(voiceLib.missing(() => undefined), ['nl', 'fr']);
+    const config = {transcribeModel: 'gpt-transcribe', transcribeLanguages: ['en', 'nl', 'fr']};
+    assert.deepEqual(realtime.transcription(config).languages, ['en', 'nl', 'fr'], 'without the list of missing ones nothing is left out');
+    assert.deepEqual(realtime.transcription(config, ['fr']).languages, ['en', 'nl']);
+    assert.deepEqual(realtime.transcription(config, ['nl', 'fr']).languages, ['en']);
+    assert.equal(realtime.transcription({transcribeModel: 'gpt-transcribe', transcribeLanguages: ['nl', 'fr']}, ['nl', 'fr']).languages, undefined, 'nothing left: no hint');
+    const v = dutchVoice();
+    try {
+        const h = await listening({config: {language: 'nl', greeting: 'Hoi!', transcribeLanguages: ['en', 'nl', 'fr']}});
+        const hint = e => e.type === 'session.update' && e.session.audio.input.transcription.languages;
+        assert.deepEqual(h.sent.find(hint).session.audio.input.transcription.languages, ['en', 'nl'], 'French Voice is not installed');
+        assert.deepEqual(h.logs.find(e => e.kind === 'session').transcribeLanguages, ['en', 'nl'], 'the log says what was sent');
+        h.talk.close('test'); await h.talk.done;
+    } finally { delete global.dutchVoiceService; }
+    const h = await listening({config: {language: 'nl', greeting: '', transcribeLanguages: ['en', 'nl', 'fr']}});
+    assert.deepEqual(h.sent.find(e => e.type === 'session.update').session.audio.input.transcription.languages, ['en'], 'no voice skill at all');
+    h.talk.close('test'); await h.talk.done;
+});

@@ -5,7 +5,7 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {source, audio, catalog, ttsText, labels, realtime, actions, Conversation, settings, openai, ConversationLog, Microphone, DEFAULTS, sleep, harness, clips, untilListening, listening, youSay, reply, fakeActions, until, fakeAnimDB, BLOCKED, require} from './helpers/conversation.mjs';
+import {source, audio, catalog, ttsText, labels, realtime, actions, Conversation, settings, openai, ConversationLog, Microphone, DEFAULTS, sleep, harness, clips, untilListening, listening, youSay, reply, fakeActions, until, fakeAnimDB, BLOCKED, dutchVoice, require} from './helpers/conversation.mjs';
 
 // ---- core ----
 test('audio: 48 kHz to 24 kHz PCM16 and base64', () => {
@@ -830,8 +830,12 @@ test('the session entry names the skill version that wrote the log, and the tran
         t.talk.close();
         return sent;
     };
-    assert.deepEqual(await languages({}), ['en', 'nl'], 'the languages sent to the transcription model');
-    assert.equal(await languages({transcribeModel: 'gpt-4o-mini-transcribe'}), null, 'none for a model that takes no list');
+    assert.deepEqual(await languages({}), ['en'], 'Dutch is left out while Dutch Voice is not there (D232)');
+    dutchVoice();
+    try {
+        assert.deepEqual(await languages({}), ['en', 'nl'], 'the languages sent to the transcription model');
+        assert.equal(await languages({transcribeModel: 'gpt-4o-mini-transcribe'}), null, 'none for a model that takes no list');
+    } finally { delete global.dutchVoiceService; }
     const reasoning = async config => {
         const t = harness({config}); t.talk.open(); await untilListening(t);
         const sent = t.logs.find(e => e.kind === 'session').reasoning;

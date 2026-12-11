@@ -91,6 +91,12 @@ function create(options) {
     return {language: language, name: spec.name, label: spec.label, status: status, choose: choose, speak: speak, cancel: cancel};
 }
 
+// The voiced languages whose skill is missing or not ready now, such as ['fr'] with only Dutch Voice
+// installed (D232). lookup(code) gives that language's published service (for tests; default: the global).
+function missing(lookup) {
+    return Object.keys(VOICES).filter(code => !create({language: code, service: lookup ? () => lookup(code) : undefined}).status().ready);
+}
+
 // A reply's language label at the start of its text (D171, D220): "[nl]", "[fr]" or "[en]". Returns
 // {language, length} once known (length: characters to skip), {language: null, length} when
 // the reply has no label, or null while the start is still too short to tell; a finished
@@ -117,4 +123,4 @@ function readLabel(text, done) {
     return mayBecomeTag || mayBecomeLabel ? null : none;
 }
 
-module.exports = {VOICES, create, voiced, readLabel, refused};
+module.exports = {VOICES, create, voiced, missing, readLabel, refused};
