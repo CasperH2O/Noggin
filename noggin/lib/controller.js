@@ -584,6 +584,8 @@ class Conversation {
         // session, and the reconnect listens when it is back (D73).
         if (this.reconnecting) { if (calls) this.log.write({kind: 'calls_dropped', turn: turn.n, reason: 'reconnect'}); return; }
         if (calls) return this.act(turn, calls);
+        const claim = this.acts ? actions.claimed(replyWords(turn), this.config) : null;
+        if (claim) this.noteMissed(turn, claim);
         if (turn.goodbye) return this.finishAndLeave('goodbye');
         if (!turn.lines) this.thinking.stop();
         return Promise.all([delay(this.config.echoTailMs), this.settle()]).then(() => { if (this.active && !this.turn) this.listen(); });

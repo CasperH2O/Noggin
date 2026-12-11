@@ -95,8 +95,8 @@ const VOICES = {
         you: 'call the tool without saying anything first, then say the result once, briefly.'},
     skill: {tool: 'Call it without saying anything first: another of Jibo\'s skills takes over at once and says it out loud; afterwards do not repeat or sum up what it said.',
         you: 'call the tool without saying anything first: another of your skills takes over at once and says it out loud; when you are back, do not repeat or sum up what it said.'},
-    leaves: {tool: 'Say a short goodbye first: this ends the conversation.',
-        you: 'say a short goodbye first; the conversation ends there.'}
+    leaves: {tool: 'Say a short goodbye first and call this in the same reply: this ends the conversation, and saying it without calling does nothing.',
+        you: 'say a short goodbye first and call the tool in that same reply; the conversation ends there.'}
 };
 const CLOCK_ABILITY = 'use your timer and alarm';
 const MEMORY_ABILITY = 'keep, forget and look up memories';
@@ -238,6 +238,17 @@ function rules(config) {
     return 'Only when your person asks, your tools let you ' +
         (abilities.length > 1 ? abilities.slice(0, -1).join(', ') + ', and ' : '') + abilities[abilities.length - 1] + '. ' +
         sentence('skill') + sentence('talk') + sentence('leaves');
+}
+// Words that claim an action only a tool can do (D234), in English, Dutch and French: a reply that
+// says Jibo goes to sleep or looks away without calling the tool left the model believing it did.
+const CLAIMS = [
+    {tool: 'go_to_sleep', what: 'go to sleep', words: /\b(go(ing)? to sleep|fall(ing)? asleep|ga(an)? (maar |nu |even )?slapen|ik slaap in|inslapen|je vais dormir|je m'endors)\b/i},
+    {tool: 'look_away', what: 'look away', words: /\b(look(ing)? away|turn(ing)? (away|around)|wegkijken|kijk (even )?weg|wegdraaien|regarde ailleurs|regarder ailleurs|me d\u00e9tourne)\b/i}
+];
+// {tool, what} when `text` claims an action of an offered tool, else null.
+function claimed(text, config) {
+    const found = CLAIMS.filter(c => c.words.test(String(text || '')) && isOffered(config, c.tool))[0];
+    return found ? {tool: found.tool, what: found.what} : null;
 }
 function voiceOf(name) { const tool = TOOLS.filter(t => t.name === name)[0]; return tool ? tool.voice : null; }
 const isCloud = name => !!CLOUD[name] && TOOLS.some(t => t.cloud && t.name === name);
@@ -403,4 +414,4 @@ function setVolume(jibo, args) {
 }
 
 module.exports = {RADIO, CLOUD, LOCAL, VOICES, TOOLS, voiceOf, cloudSkills, localSkills, upgradeLocal, offered, isOffered, rules, tools,
-    plan, clockQuery, clockCancel, installed, setVolume};
+    plan, clockQuery, clockCancel, installed, setVolume, claimed};

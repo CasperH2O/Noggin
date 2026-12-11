@@ -223,6 +223,11 @@ function reconnectNote(pairs) {
         '\n\nCarry on from there: do not greet again and do not mention the connection unless asked.';
 }
 
+// A reply claimed an action without calling its tool (D234): nothing happened.
+function missedNote(claim) {
+    return '[A note, not speech: you said you would ' + claim.what + ', but you did not call ' + claim.tool + ', so nothing happened. ' +
+        'If your person asked for that, call ' + claim.tool + ' now, with a short goodbye in the same reply; if not, ignore this note. Never answer this note alone.]';
+}
 // Petting since the last note (D144): touches {pets, tickles}.
 function touchNote(touches) {
     const pets = touches && touches.pets || 0, tickles = touches && touches.tickles || 0, parts = [];
@@ -243,4 +248,4 @@ function presenceNote(here) {
 }
 
 module.exports = {LANGUAGES, DEFAULT_REASONING, transcription, reasoningEffort, sessionUpdate, textDelta, systemItem, memorySetup, voiceSetup,
-    instructions, forConfig, sessionNote, englishNote, resumeNote, reconnectNote, touchNote, presenceNote};
+    instructions, forConfig, sessionNote, englishNote, resumeNote, reconnectNote, missedNote, touchNote, presenceNote};

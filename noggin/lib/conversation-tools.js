@@ -7,7 +7,7 @@
 const voice = require('./voice');
 const catalog = require('./catalog'), ttsText = require('./tts-text'), actions = require('./actions'), clock = require('./clock'), apps = require('./apps');
 const delay = require('./timing').delay;
-const heyJibo = require('./hey-jibo'), wake = require('./wake');
+const heyJibo = require('./hey-jibo'), wake = require('./wake'), realtime = require('./realtime-session');
 
 const MAX_ROUNDS = 2;        // tool rounds in a row before the model must answer without one
 const RECENT_DANCES = 3;     // no dance again within this many dances (unless asked for "again")
@@ -45,6 +45,12 @@ const methods = {
             if (handover) return this.handOver(turn, handover, outputs, round);
             this.answer(turn, outputs, round);
         }).catch(error => this.fail(error));
+    },
+    // The reply said Jibo does something only a tool can do, and called none (D234): the model hears it did not happen.
+    noteMissed(turn, claim) {
+        if (!this.rt) return;
+        this.log.write({kind: 'missed_call', turn: turn.n, tool: claim.tool});
+        this.rt.send(realtime.systemItem(realtime.missedNote(claim)));
     },
     // A dance with its own music, chosen from the person's words (`heard`): the same one again, a
     // dance of the style they named, or a random one; none of the last three when there is another.

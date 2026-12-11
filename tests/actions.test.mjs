@@ -321,6 +321,7 @@ test('cloud tools: the instructions name only the enabled ones', () => {
     assert.match(one, /ask your cloud for weather, play songs/);
     assert.match(one, /use_skill, play_game, open_app and your cloud tools, call the tool without saying anything first/);
     assert.match(one, /For play_music, play_radio, go_to_sleep and look_away, say a short goodbye first/);
+    assert.match(one, /say a short goodbye first and call the tool in that same reply/);
     assert.doesNotMatch(one, /news|joke|surprise|calendar|commute|personal report/);
     const all = actions.rules({cloudSkills: Object.keys(actions.CLOUD)});
     assert.match(all, /ask your cloud for weather, news, your calendar, commute, a personal report, a joke, a surprise and pictures of things/);
@@ -685,4 +686,18 @@ test('local tools: a list stored with a switch per timer tool is read as the tim
     assert.equal(actions.upgradeLocal(now), now, 'a list without a timer tool name is left alone');
     assert.deepEqual(actions.localSkills({localSkills: now}), ['get_time', 'use_skill', 'look_away'], 'a new list with games unticked stays so');
     assert.equal(actions.upgradeLocal(null), null);
+});
+
+test('claimed: a reply that says Jibo sleeps or looks away names the tool; wishes and other words do not (D234)', () => {
+    const all = {}, claim = text => (actions.claimed(text, all) || {}).tool || null;
+    assert.equal(claim("I'm going to sleep now."), 'go_to_sleep');
+    assert.equal(claim('Ik ben nog bezig om te gaan slapen.'), 'go_to_sleep');
+    assert.equal(claim("Je m'endors, bonne nuit."), 'go_to_sleep');
+    assert.equal(claim("I'll look away for a moment."), 'look_away');
+    assert.equal(claim('Ik kijk even weg.'), 'look_away');
+    assert.equal(claim('Je regarde ailleurs.'), 'look_away');
+    assert.equal(claim('Slaap lekker!'), null);
+    assert.equal(claim('Do you sleep well?'), null);
+    assert.equal(claim(''), null);
+    assert.equal(actions.claimed('Ik ga slapen.', {localSkills: ['timers']}), null, 'the tool is switched off');
 });

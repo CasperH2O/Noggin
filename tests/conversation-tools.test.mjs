@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {source, catalog, realtime, actions, Conversation, DEFAULTS, sleep, ANIMDB, fakeAnimDB, harness, untilListening, listening, youSay, reply, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, cloudJetstream, require} from './helpers/conversation.mjs';
+import {source, catalog, realtime, actions, Conversation, DEFAULTS, sleep, ANIMDB, fakeAnimDB, harness, untilListening, listening, notesSent, youSay, reply, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, cloudJetstream, require} from './helpers/conversation.mjs';
 
 const wake = require(path.join(source, 'noggin/lib/wake.js'));
 
@@ -578,6 +578,42 @@ test('a go_to_sleep that never opens idle leaves no wake-up behind, and a missin
     let centred = null;
     await wake.play({play: () => ({done: Promise.resolve('missing')}), centre: options => { centred = options; return Promise.resolve(true); }});
     assert.deepEqual(centred, {force: true});
+});
+
+test('a reply that says Jibo goes to sleep or looks away without calling the tool: the model is told nothing happened (D234)', async () => {
+    const missed = h => notesSent(h).filter(t => /did not call/.test(t));
+    const h = await listening({actions: fakeActions()});
+    await youSay(h, 'ga maar slapen');
+    reply(h, 'r1', 'Ik ben nog bezig om te gaan slapen.');
+    await until(() => missed(h).length === 1);
+    assert.match(missed(h)[0], /you said you would go to sleep, but you did not call go_to_sleep, so nothing happened/);
+    assert.ok(h.logs.some(e => e.kind === 'missed_call' && e.tool === 'go_to_sleep'));
+    await until(() => h.talk.state === 'listening');
+    // Words that are not that, in any of the languages, or that call the tool: no note.
+    await youSay(h, 'hello');
+    reply(h, 'r2', 'Hello! I do not sleep much.');
+    await until(() => h.talk.state === 'listening');
+    await youSay(h, 'look away');
+    reply(h, 'r3', 'Ik kijk even weg.');
+    await until(() => missed(h).length === 2);
+    assert.match(missed(h)[1], /look away, but you did not call look_away/);
+    assert.equal(missed(h).length, 2);
+    h.talk.close();
+    // The tool switched off: nothing to call, so no note.
+    const off = await listening({actions: fakeActions(), config: {localSkills: ['timers']}});
+    await youSay(off, 'ga slapen');
+    reply(off, 'r1', 'Ik ga nu slapen.');
+    await until(() => off.logs.some(e => e.kind === 'jibo'));
+    assert.equal(missed(off).length, 0);
+    off.talk.close();
+    // With the call: it is a handover, not a missed call.
+    const acts = fakeActions();
+    const g = await listening({actions: acts});
+    await youSay(g, 'go to sleep');
+    callReply(g, 'r1', 'Slaap lekker!', [['go_to_sleep', {}]]);
+    await until(() => acts.redirects.length === 1);
+    assert.equal(missed(g).length, 0);
+    g.talk.close();
 });
 
 test('open_app: an extra app that is not installed fails at once, without waiting for the timeout', async () => {
