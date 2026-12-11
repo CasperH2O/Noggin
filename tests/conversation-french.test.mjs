@@ -202,13 +202,13 @@ test('a refused French dance announcement: the dance without words, and the Engl
 test('French instructions ask for [fr] or [en] on every reply and French words for numbers; the English note names the French voice', () => {
     const p = settings.persona(null);
     const fr = realtime.instructions(p.soul, p.identity, null, null, null, 'fr');
-    assert.match(fr, /You understand English and French\. Answer in the language your person speaks to you; when you cannot tell, answer in French\./);
+    assert.match(fr, /You understand English and French\. Answer in French\. Use English only when asked, or after two English turns in a row; go back when they speak French\. English that makes no sense or does not fit the talk is misheard French: ask in French what they meant\./);
     assert.match(fr, /Start every reply with \[fr\] when it is in French or \[en\] when it is in English/);
     assert.match(fr, /other than the language label described below/);
     assert.match(fr, /write numbers, times, dates and abbreviations as French words/);
     assert.doesNotMatch(fr, /\[nl\]/);
     const nl = realtime.instructions(p.soul, p.identity, null, null, null, 'nl');
-    assert.match(nl, /You understand English and Dutch\. Answer in the language your person speaks to you; when you cannot tell, answer in Dutch\./, 'Dutch as before');
+    assert.match(nl, /You understand English and Dutch\. Answer in Dutch\. Use English only when asked, or after two English turns in a row; go back when they speak Dutch\. English that makes no sense or does not fit the talk is misheard Dutch: ask in Dutch what they meant\./, 'sticky for Dutch too (D231)');
     assert.match(realtime.englishNote('fr'), /^Your French voice is not working right now, and you have just said so in English\. .*start every reply with \[en\]/);
     assert.equal(ttsText.speechText('Groupe 3–5', 'fr'), 'Groupe 3 à 5');
     // French picked but its voice not ready: an English conversation that names French, not Dutch (D224).

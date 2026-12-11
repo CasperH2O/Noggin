@@ -93,15 +93,16 @@ function emojiNote(senses, toolConfig) {
 // The language rule comes after the persona, so it wins over an edited persona that names another.
 // In Dutch or French the model labels each reply, so Noggin can send it to the right voice (D171, D220).
 // Tool results, notes and a handed-over skill's words are English and must not switch it (D177, D193).
+// Sticky language: a mishearing reads as English, so a switch needs a request or two turns (D231).
 // chosen: the Language setting; when its voice is not ready the conversation is English, and the
 // model is told the language that was picked, not Dutch (D224).
 function languageRule(language, chosen) {
     if (!labelled(language)) return 'You understand English and ' + (chosen === 'fr' ? 'French' : 'Dutch') + '; always answer in English. ';
     const name = languageName(language);
-    return 'You understand English and ' + name + '. Answer in the language your person speaks to you; when you cannot tell, answer in ' + name + '. ' +
+    return 'You understand English and ' + name + '. Answer in ' + name + '. Use English only when asked, or after two English turns in a row; go back when they speak ' + name + '. ' +
+        'English that makes no sense or does not fit the talk is misheard ' + name + ': ask in ' + name + ' what they meant. ' +
         'Start every reply with [' + language + '] when it is in ' + name + ' or [en] when it is in English; that label is not spoken. ' +
-        'Tool results, notes and what another skill said are for you only and mostly in English: they never change your language; ' +
-        'keep answering in the language you were speaking with your person. ' +
+        'Tool results, notes and what another skill said are for you only and mostly in English: they never change your language. ' +
         'In ' + name + ', write numbers, times, dates and abbreviations as ' + name + ' words. ';
 }
 // toolConfig: null (no tools) or the settings when Noggin offers its tools (lib/actions.js picks
