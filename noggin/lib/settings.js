@@ -47,7 +47,7 @@ function oneLine(value, raw) {
 // type 'lines': a list of lines per language, `max` lines of at most `lineMax` characters each (D225).
 const SCHEMA = [
     {key: 'apiKey', type: 'secret', default: '', tab: 'brain', group: 'OpenAI', label: 'API key',
-        help: 'Your OpenAI API key. It stays on Jibo and is never shown again.'},
+        help: 'Your OpenAI API key. It stays on Jibo and is hidden on this page; BEacon\'s Settings for Noggin shows it as plain text.'},
     {key: 'apiBase', type: 'url', default: 'https://api.openai.com/v1', tab: 'brain', group: 'OpenAI', label: 'API address',
         help: 'Change only for a compatible proxy. On Jibo (BEam 3.2.0) the address must be public or localhost: a device on the home network is refused.', advanced: true},
     // The model fields are dropdowns (lib/models.js, D179); a saved name outside the lists still works.
@@ -286,9 +286,16 @@ function adoptOldData(log, options) {
     return robot ? migrate.run({from: o.from || OLD_ROBOT_DATA, to: o.to || ROBOT_DATA, log: log}) : null;
 }
 
+// BEacon's Settings popup writes this same file with the default file mode; it holds the API key, so every
+// read takes the group and other bits away again. A file BEacon owns cannot be changed: left as it is.
+function ownerOnly(target) {
+    try { if (fs.statSync(target).mode & 0o077) fs.chmodSync(target, 0o600); } catch (_) { /* missing or not ours */ }
+}
+
 // What settings.json holds, or {} when it is missing. A broken file throws.
 function stored(dir) {
     let raw;
+    ownerOnly(file(dir));
     try { raw = fs.readFileSync(file(dir), 'utf8'); }
     catch (error) { if (error.code === 'ENOENT') return {}; throw error; }
     const value = JSON.parse(raw);

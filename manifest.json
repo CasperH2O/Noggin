@@ -1,9 +1,21 @@
 {
   "name": "Noggin",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "supported": "3.2.0",
   "type": "skill",
   "themes": false,
+  "settings": [
+    { "id": "apiKey", "type": "text", "label": "OpenAI API key", "maxLength": 400, "default": "",
+      "description": "For more advanced settings, see <Jibo's IP address>:8131. This page might not be accessible when advanced security is active." },
+    { "id": "heyJibo", "type": "boolean", "label": "Open on \"Hey Jibo\"", "default": false,
+      "description": "\"Hey Jibo\" opens Noggin instead of Jibo's own listening. Words said right after are not heard: wait for the blue ring." },
+    { "id": "presence", "type": "boolean", "label": "Tell Noggin who Jibo sees", "default": true,
+      "description": "When Jibo recognises someone of his family by face, their name goes to OpenAI as a note, so he can greet them. Off: no names leave Jibo." },
+    { "id": "memory", "type": "boolean", "label": "Memory", "default": true,
+      "description": "Jibo keeps facts about the household and short notes of recent conversations, and sends them to OpenAI at the start of each conversation. Off: none of it goes." },
+    { "id": "memoryLearn", "type": "boolean", "label": "Learn from conversations", "default": true,
+      "description": "After each conversation Jibo writes a short note and picks out facts. This sends what was said to OpenAI once more. Off: he only remembers what you ask." }
+  ],
   "buttonColor": "#2C3B5E #0F1626",
   "permissions": ["background", "microphone", "run-programs", "jibo-apis", "read-kb"],
   "phrases": [

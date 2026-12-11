@@ -12,6 +12,8 @@ Noggin needs BEam 3.2.0 or newer, an internet connection and your own OpenAI API
 2. On the **Brain** tab, paste your OpenAI API key and tap **Save**. **Test key** checks it with OpenAI first.
 3. Tap **Noggin** in Jibo's menu and say hello.
 
+The key, "Hey Jibo", who Jibo sees and the two memory switches are also in **Settings** under Noggin in BEacon. Like the full page, they have no password.
+
 No key yet? Open Noggin anyway: Jibo shows a QR code on his screen that takes your phone straight to the Brain tab. Once you save the key, he starts talking.
 
 ## Talking with Jibo
@@ -53,7 +55,7 @@ The page has seven tabs. Changes apply to the next conversation.
 - **Usage:** how often Jibo talks (conversations, time talked, average and longest, per day, and the latest ones, counted from the conversation logs, so with the logs on), and what Jibo costs on your OpenAI account: this month and what is left of your OpenAI budget, a forecast, the cost per conversation, the last 7 days per day and per model (with what Noggin uses each model for), what caching saved, and when Jibo is used. It needs an OpenAI admin key with **Read only** permission from the same organization as Jibo's key; Jibo checks that the key cannot change anything and refuses any other. Jibo asks OpenAI only when you open the tab or press Refresh.
 - **History:** recent conversations as text, to read or download, with the expressions and eye emoji Jibo showed. Never audio, never the key.
 
-The settings page has no password, like BEacon: anyone on your home network can open it. They can read the conversation history and what Jibo remembers, change settings and make him forget, and see the Usage tab. The keys are never shown again once saved.
+The settings page has no password, like BEacon: anyone on your home network can open it. They can read the conversation history and what Jibo remembers, change settings and make him forget, and see the Usage tab. Noggin's own page shows the API key only as a hint, and the admin key is never shown again once saved. BEacon's Settings for Noggin also shows the API key.
 
 ## Permissions
 

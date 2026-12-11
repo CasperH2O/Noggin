@@ -469,3 +469,52 @@ test('localSkills: a list saved with a switch per timer tool is read as the time
     assert.ok(saved.ok);
     assert.deepEqual(JSON.parse(fs.readFileSync(settings.file(dir), 'utf8')).localSkills, ['get_time', 'timers'], 'the next save stores the new names');
 });
+
+// ---- BEacon's Settings popup: the manifest's "settings" edit this same settings.json ----
+const manifest = JSON.parse(fs.readFileSync(path.join(source, 'manifest.json'), 'utf8'));
+
+test('popup settings: each id is a schema key of a matching kind, with the schema default and BEacon\'s limits', () => {
+    const list = manifest.settings;
+    assert.ok(Array.isArray(list) && list.length >= 1 && list.length <= 20, 'BEacon allows 1 to 20');
+    assert.equal(new Set(list.map(s => s.id)).size, list.length);
+    for (const s of list) {
+        const field = settings.SCHEMA.find(f => f.key === s.id);
+        assert.ok(field, s.id + ' is not a Noggin setting; the page would drop it when it saves');
+        assert.match(s.id, /^[a-z][a-z0-9_-]{0,39}$/i);
+        assert.ok(s.label && s.label.length <= 60, s.id + ' label');
+        assert.ok(!s.description || s.description.length <= 200, s.id + ' description is cut at 200 characters');
+        if (field.type === 'bool') assert.equal(s.type, 'boolean', s.id);
+        else if (field.type === 'secret') { assert.equal(s.type, 'text', s.id); assert.ok(s.maxLength >= 400 && s.maxLength <= 1000, 'a key of up to 400 characters fits'); }
+        else assert.fail(s.id + ': BEacon has no control for a ' + field.type + ' setting');
+        assert.deepEqual(s.default, field.default, s.id + ': the popup shows what Noggin uses when nothing is stored');
+        assert.equal(field.defaults, undefined, s.id + ' must not follow the language: the popup stores its value');
+    }
+    assert.ok(!list.some(s => settings.SECRETS.includes(s.id) && s.id !== 'apiKey'), 'the admin key stays on the page');
+});
+
+test('a file BEacon\'s popup wrote: read as it is, other keys kept, a pasted key cleaned, group and other bits removed', () => {
+    const dir = temp();
+    // What BEacon saves: every popup field, defaults included, default file mode, keys it does not know untouched.
+    fs.writeFileSync(settings.file(dir), JSON.stringify({apiKey: ' "' + KEY + '" ', heyJibo: true, presence: true, memory: false, memoryLearn: true, silenceSeconds: 45, language: 'nl'}, null, 2), {mode: 0o644});
+    fs.chmodSync(settings.file(dir), 0o644);
+    const config = settings.read(dir);
+    assert.equal(config.apiKey, KEY);
+    assert.equal(config.heyJibo, true); assert.equal(config.memory, false);
+    assert.equal(config.silenceSeconds, 45); assert.equal(config.language, 'nl');
+    assert.equal(fs.statSync(settings.file(dir)).mode & 0o077, 0, 'the key is not readable by others');
+    assert.equal(settings.secrets(dir).apiKey, KEY);
+    assert.deepEqual(settings.publicView(dir).problems, {});
+    // A save from the page afterwards keeps what the popup set.
+    assert.equal(settings.update(dir, {emoji: false}).ok, true);
+    assert.equal(settings.read(dir).heyJibo, true);
+    assert.equal(settings.read(dir).memory, false);
+});
+
+test('a popup save with an empty key means no key; with a broken one the page reports a problem and Noggin has no key', () => {
+    const dir = temp();
+    fs.writeFileSync(settings.file(dir), JSON.stringify({apiKey: '', heyJibo: true}));
+    assert.throws(() => settings.read(dir), /no_key/);
+    fs.writeFileSync(settings.file(dir), JSON.stringify({apiKey: 'sk test,bad'}));
+    assert.throws(() => settings.read(dir), /no_key/);
+    assert.match(settings.publicView(dir).problems.apiKey, /does not look like an API key/);
+});
