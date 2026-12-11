@@ -181,12 +181,14 @@ const methods = {
             }
             this.answer(turn, outputs.concat([{call: call, result: result}]), round);
         };
-        try { if (acts.handover) acts.handover({tool: call.name, target: plan.target, args: plan.args, comeback: plan.comeback, pairs: this.pairs.slice()}); }
-        catch (_) {}
         const wait = this.config.actionTimeoutMs;
         // The last expression ends first, so it cannot play over the next skill's own pose (D229).
         return this.untilStill(this.constructor.FINISH_MS).then(() => {
             if (!this.active || this.handover !== state) return;
+            // From here the switch is on its way: close() leaves the pose to the next skill, and the comeback watch starts.
+            state.sent = true;
+            try { if (acts.handover) acts.handover({tool: call.name, target: plan.target, args: plan.args, comeback: plan.comeback, pairs: this.pairs.slice()}); }
+            catch (_) {}
             if (cloud) {
                 // Speech drops a mimicked turn while the hotword is off: give it back first, at most 1.5 s.
                 // Not returned, so a cloud call that never answers cannot hold up the speech chain.

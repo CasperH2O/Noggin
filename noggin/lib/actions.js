@@ -242,8 +242,10 @@ function rules(config) {
 // Words that claim an action only a tool can do (D234), in English, Dutch and French: a reply that
 // says Jibo goes to sleep or looks away without calling the tool left the model believing it did.
 const CLAIMS = [
-    {tool: 'go_to_sleep', what: 'go to sleep', words: /\b(go(ing)? to sleep|fall(ing)? asleep|ga(an)? (maar |nu |even )?slapen|ik slaap in|inslapen|je vais dormir|je m'endors)\b/i},
-    {tool: 'look_away', what: 'look away', words: /\b(look(ing)? away|turn(ing)? (away|around)|wegkijken|kijk (even )?weg|wegdraaien|regarde ailleurs|regarder ailleurs|me d\u00e9tourne)\b/i}
+    {tool: 'go_to_sleep', what: 'go to sleep',
+        words: /\bI(?:'m| am|'ll| will)(?: now| just)? (?:go to sleep|going to (?:go to )?sleep|falling asleep|fall asleep)\b|\bik (?:ga|zal)(?: nu| maar| even)? (?:gaan )?slapen\b|\bik ben(?: nog)? bezig om te gaan slapen\b|\bik val in slaap\b|\bje (?:vais dormir|m['\u2019]endors)\b/i},
+    {tool: 'look_away', what: 'look away',
+        words: /\bI(?:'m| am|'ll| will)(?: now| just)? (?:look(?:ing)? away|turn(?:ing)? away|turn(?:ing)? around)\b|\bik (?:ga|zal)(?: nu| maar| even)? (?:even )?weg ?kijken\b|\bik kijk(?: nu| maar| even)? weg\b|\bik draai me om\b|\bje (?:regarde|vais regarder) ailleurs\b|\bje me d\u00e9tourne\b/i}
 ];
 // {tool, what} when `text` claims an action of an offered tool, else null.
 function claimed(text, config) {

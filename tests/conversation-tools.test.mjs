@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Noggin: tools in a conversation (conversation-tools.js): local tools, handovers, dances and Jibo's cloud.
 import assert from 'node:assert/strict';
-import {test} from 'node:test';
+import {test, afterEach} from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {source, catalog, realtime, actions, Conversation, DEFAULTS, sleep, ANIMDB, fakeAnimDB, harness, untilListening, listening, notesSent, youSay, reply, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, cloudJetstream, require} from './helpers/conversation.mjs';
 
 const wake = require(path.join(source, 'noggin/lib/wake.js'));
+// A go_to_sleep leaves a note for the next "Hey Jibo" open: no test may leave it for another.
+afterEach(() => wake.clear());
 
 // ---- actions ----
 test('actions: tools go in session.update, open_app with the built-in apps and the openApps setting\'s extras; no tools without actions', async () => {
@@ -489,7 +491,7 @@ test('go_to_sleep and look_away leave for @be/idle with the intent Jibo\'s own c
 test('a handover waits for the expression still playing, and closing for it does not centre Jibo (D229)', async () => {
     for (const name of ['go_to_sleep', 'look_away']) {
         // A goodbye emoji that is still on when the model's call arrives: idle opens only after it ended.
-        const db = fakeAnimDB({}, 250), acts = fakeActions();
+        const db = fakeAnimDB({}, 700), acts = fakeActions();
         const h = await listening({actions: acts, animDB: db.animDB, expression: db.expression, config: {greeting: ''}});
         await youSay(h, 'please ' + name.replace(/_/g, ' '));
         const clip = h.talk.player.play('Emoji_Moon_01'); await clip.started;
@@ -527,6 +529,8 @@ test('a handover waits for the expression still playing, and closing for it does
     await h.talk.close('swipe');
     await sleep(500);
     assert.equal(acts.redirects.length, 0);
+    assert.equal(acts.handovers.length, 0, 'no comeback watch for a handover that never happened');
+    assert.equal(db.centred.length, 1, 'no skill took over: the stopped clip leaves Jibo centred');
 });
 
 test('"Hey Jibo" over a Jibo Noggin put to sleep plays the wake-up before the greeting, once (D233)', async () => {
@@ -578,6 +582,11 @@ test('a go_to_sleep that never opens idle leaves no wake-up behind, and a missin
     let centred = null;
     await wake.play({play: () => ({done: Promise.resolve('missing')}), centre: options => { centred = options; return Promise.resolve(true); }});
     assert.deepEqual(centred, {force: true});
+    // A clip that outlasts the wait is stopped and Jibo centred, so the greeting cannot cut it half way.
+    const log = [];
+    await wake.play({play: () => ({done: new Promise(() => {})}), stopCurrent: why => { log.push('stop ' + why); return Promise.resolve(); },
+        centre: options => { log.push('centre ' + options.force); return Promise.resolve(true); }}, 20);
+    assert.deepEqual(log, ['stop wake_timeout', 'centre true']);
 });
 
 test('a reply that says Jibo goes to sleep or looks away without calling the tool: the model is told nothing happened (D234)', async () => {

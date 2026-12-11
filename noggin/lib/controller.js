@@ -701,8 +701,8 @@ class Conversation {
         if (this.voiceLines > 0) this.voice.cancel();
         cleanup.push(clipStopped, speechStopped);
         // A clip or dance stopped half way leaves Jibo in its pose: back to neutral (not the base, D116),
-        // except for a handover: the next skill owns the pose, and centring would undo its first move (D229).
-        if (midMove && !this.handover && !this.isPrivate()) cleanup.push(Promise.all([clipStopped, speechStopped]).catch(() => {}).then(() => this.player.centre({force: true})));
+        // except once a handover was sent: the next skill owns the pose, and centring would undo its first move (D229).
+        if (midMove && !(this.handover && this.handover.sent) && !this.isPrivate()) cleanup.push(Promise.all([clipStopped, speechStopped]).catch(() => {}).then(() => this.player.centre({force: true})));
         const hotword = this.hotword; this.hotword = null;
         if (hotword) cleanup.push(Promise.resolve().then(() => hotword.release()));
         if (wasActive) { this.led(OFF); this.log.write({kind: 'session_end', reason: reason, turns: this.turns, lines: this.lineLanguages}); }

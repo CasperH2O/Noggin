@@ -696,7 +696,9 @@ test('claimed: a reply that says Jibo sleeps or looks away names the tool; wishe
     assert.equal(claim("I'll look away for a moment."), 'look_away');
     assert.equal(claim('Ik kijk even weg.'), 'look_away');
     assert.equal(claim('Je regarde ailleurs.'), 'look_away');
-    assert.equal(claim('Slaap lekker!'), null);
+    assert.equal(claim('Je m\u2019endors.'), 'go_to_sleep');
+    for (const text of ['Slaap lekker!', 'Sorry, I could not go to sleep just now.', 'Het lukte niet om te gaan slapen.', 'Try counting sheep to fall asleep faster.',
+        'Wil je gaan slapen?', 'Turn around and look at the stars!', "Don't look away!"]) assert.equal(claim(text), null, text);
     assert.equal(claim('Do you sleep well?'), null);
     assert.equal(claim(''), null);
     assert.equal(actions.claimed('Ik ga slapen.', {localSkills: ['timers']}), null, 'the tool is switched off');
