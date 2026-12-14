@@ -470,9 +470,10 @@ const methods = {
         });
     },
     // Resolves once Noggin's own expression and speech's last animations are done, or after `ms`.
+    // Resolves 'still' when both are done, 'timeout' when `ms` came first.
     untilStill(ms) {
-        const playing = Promise.all([this.player.idle(), this.speechAnims || Promise.resolve()]).catch(() => {});
-        return Promise.race([playing, delay(ms)]);
+        const playing = Promise.all([this.player.idle(), this.speechAnims || Promise.resolve()]).catch(() => {}).then(() => 'still');
+        return Promise.race([playing, delay(ms).then(() => 'timeout')]);
     },
     // Before the microphone opens: with expressionTailMs, wait (at most that long) for what still plays.
     settle() {

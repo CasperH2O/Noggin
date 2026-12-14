@@ -12,6 +12,27 @@ const heyJibo = require('./hey-jibo'), wake = require('./wake'), realtime = requ
 const MAX_ROUNDS = 2;        // tool rounds in a row before the model must answer without one
 const RECENT_DANCES = 3;     // no dance again within this many dances (unless asked for "again")
 const DANCE_SPEAK_MS = 40000;  // the longest a dance with its music may take (D114)
+// What a speak resolved with, short enough for the log.
+function brief(value) {
+    if (value === undefined) return null;
+    if (typeof value === 'string') return value.slice(0, 60);
+    try { return JSON.stringify(value).slice(0, 120); } catch (_) { return typeof value; }
+}
+
+// The animations embodied speech is still playing, from its own list. `jibo.embodied.speech` is only
+// a set of wrapper functions without it: the list is on the real object behind `_embodied` (not
+// documented, so null where it is not there). Read fresh every time: speech replaces the array.
+function playingKeys(jibo) {
+    try {
+        const real = jibo && jibo.embodied && jibo.embodied._embodied && jibo.embodied._embodied.speech;
+        return real && Array.isArray(real.playingKeys) ? real.playingKeys : null;
+    } catch (_) { return null; }
+}
+// The names of the first few, for the log (an entry is an animation database Playback). Never throws.
+function listedNames(keys) {
+    try { return keys.slice(0, 4).map(key => String(key && key.animation && key.animation.name || 'animation').slice(0, 40)); } catch (_) { return []; }
+}
+const KEYS_POLL_MS = 25;
 
 const methods = {
     // Run the turn's tool calls (after its words were spoken). Results of in-Noggin tools go back to
@@ -52,11 +73,59 @@ const methods = {
         this.log.write({kind: 'missed_call', turn: turn.n, tool: claim.tool});
         this.rt.send(realtime.systemItem(realtime.missedNote(claim)));
     },
-    // A dance with its own music, chosen from the person's words (`heard`): the same one again, a
-    // dance of the style they named, or a random one; none of the last three when there is another.
+    // One entry per dance: how long its speak took (a dance cut short is a short `ms`), what it waited
+    // for before it started (`held_by`: what speech still listed) and how the speak ended. Never throws:
+    // the dance goes on whatever the log does. `ended`: {value} or {error}, and {refused: true} when the
+    // voice refused the announcement (the result then belongs to Jibo's English notice, not the dance).
+    logDanceEnd(where, startedAt, ended, waited) {
+        try {
+            const entry = {kind: 'dance_end', ms: this.now() - startedAt, waited_ms: waited.ms, waited_by: waited.by, keys_wait: waited.keys};
+            if (waited.held.length) entry.held_by = waited.held;
+            if (ended.refused) entry.refused = true;
+            if (ended.error !== undefined) entry.error = String(ended.error && ended.error.message || ended.error).slice(0, 80);
+            else entry.result = brief(ended.value);
+            this.log.write(Object.assign(entry, where));
+        } catch (_) {}
+    },
+    // Resolves 'free' when speech lists no animation still playing, 'unknown' when it has no list,
+    // 'timeout' after `ms` or once the conversation closed. Its own timers end within KEYS_POLL_MS.
+    playingFree(ms) {
+        const stopAt = this.now() + Math.max(0, ms);
+        const check = () => {
+            const keys = playingKeys(this.jibo);
+            if (!keys) return 'unknown';
+            if (!keys.length) return 'free';
+            if (!this.active || this.now() >= stopAt) return 'timeout';
+            return delay(KEYS_POLL_MS).then(check);
+        };
+        return Promise.resolve().then(check);
+    },
+    // Plays one dance once the line before it is over (D240, D242); see startDance.
+    dance(heard, turn, language) {
+        // A dance speak that starts while the line's animations still end (their return to neutral
+        // included) is ended by them: wait for the line's animation promise and Noggin's clip, then for
+        // speech's own list of playing animations. Events, capped together at FINISH_MS in case they never come.
+        const cap = this.constructor.FINISH_MS;
+        const waitedFrom = this.now();
+        let stillBy, held = [];
+        return this.untilStill(cap).then(by => {
+            stillBy = by;
+            const listed = playingKeys(this.jibo);   // what the list wait starts with
+            held = listed && listed.length ? listedNames(listed) : [];
+            return this.playingFree(cap - (this.now() - waitedFrom));
+        }).then(keys => {
+            if (!this.active) throw Error('conversation closed');
+            const timedOut = stillBy === 'timeout' || keys === 'timeout';
+            return this.startDance(heard, turn, language, {ms: this.now() - waitedFrom, by: timedOut ? 'timeout' : 'still', keys: keys, held: held});
+        });
+    },
+    // A dance with its own music, chosen from the words this turn's person said (`heard`, never the
+    // carried talk before them): the same one again, a dance of the style they named, or a random one;
+    // none of the last three when there is another.
     // Jibo may name it first (danceAnnounce), in `language` (the reply's) when given. Resolves
     // {name, style, from, announced, language} once it is over.
-    dance(heard, turn, language) {
+    // `waited` ({ms, by, keys, held}) is only logged.
+    startDance(heard, turn, language, waited) {
         const speech = this.jibo.embodied && this.jibo.embodied.speech, choice = catalog.danceChoice(heard, this.random);
         const last = this.recentDances[0];
         let name, style, from;
@@ -80,19 +149,24 @@ const methods = {
         const tag = "<anim name='" + name + "' endNeutral='true'/>";
         const words = (line ? ttsText.speechText(line, language) + ' ' : '') + tag;
         const where = {turn: turn === undefined ? null : turn, dance: name};
+        const startedAt = this.now();
         this.dancing = true;
+        let refused = false;
         // Refused by the voice skill: the dance without words, and Jibo says right away why (D175).
         const call = !(line && voiced) ? this.timedSpeak(speech, [words], DANCE_SPEAK_MS, where)
             : this.speakThroughVoice(speech, [words, {}, {hotWords: false}], DANCE_SPEAK_MS, where).catch(error => {
                 if (!voice.refused(error) || !this.active) throw error;
+                refused = true;
                 return this.timedSpeak(speech, [tag], DANCE_SPEAK_MS, where).then(() => this.sayEnglishNow());
             });
-        return call.then(() => {
+        return call.then(value => {
             this.dancing = false;
+            this.logDanceEnd(where, startedAt, {value: value, refused: refused}, waited);
             // A refused announcement switched the conversation: the model hears English now.
             return {name: name, style: style, from: from, announced: announced, language: this.englishSwitched ? 'en' : language};
         }, error => {
             this.dancing = false;
+            this.logDanceEnd(where, startedAt, {error: error || 'failed', refused: refused}, waited);
             // Stopped half way: back to neutral (D116).
             if (this.active && !this.isPrivate()) this.player.centre({force: true});
             throw error;
@@ -115,7 +189,7 @@ const methods = {
             if (!speech || typeof speech.speak !== 'function') return Promise.resolve({ok: false, error: 'Jibo cannot move right now'});
             this.speaking = true; this.state = 'acting';
             // A petting clip still playing keeps the body until it ends (D144).
-            return this.petDone().then(() => this.dance(turn ? turn.transcript || '' : this.heard, turn ? turn.n : null, turn && turn.language))
+            return this.petDone().then(() => this.dance(turn ? turn.own || '' : this.heard, turn ? turn.n : null, turn && turn.language))
                 .then(played => Object.assign({ok: true, done: 'Jibo danced', dance: catalog.danceName(played.style, played.language)},
                     played.announced ? {announced: 'Jibo named the dance before it: do not name it again'} : {}),
                 () => ({ok: false, error: 'the dance did not play'}))
@@ -148,7 +222,7 @@ const methods = {
         const now = this.now();
         // Never undefined: a follow-up has no words of its own to wait for, so pump() must not hold it (D186).
         const turn = this.turn = {n: previous ? previous.n : ++this.turns, round: round, followUp: true, stoppedAt: now, text: '', sent: 0, lines: 0,
-            transcript: previous && previous.transcript || '', transcriptAt: now, expressions: [], lag: [], reactionDone: true, goodbye: previous ? previous.goodbye : false,
+            transcript: previous && previous.transcript || '', own: previous ? previous.own : undefined, transcriptAt: now, expressions: [], lag: [], reactionDone: true, goodbye: previous ? previous.goodbye : false,
             // The person's words for the turn before, if still to come: their item, or true when not known.
             lateItem: previous && previous.transcript === undefined ? previous.itemId || true : null};
         this.state = 'thinking'; this.gate = false; this.busyRing();

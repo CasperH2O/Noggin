@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {test, afterEach} from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {source, catalog, realtime, actions, Conversation, DEFAULTS, sleep, ANIMDB, fakeAnimDB, harness, untilListening, listening, notesSent, youSay, reply, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, cloudJetstream, require} from './helpers/conversation.mjs';
+import {source, catalog, realtime, actions, Conversation, DEFAULTS, sleep, ANIMDB, fakeAnimDB, harness, untilListening, listening, notesSent, youSay, heardTurn, words, reply, callReply, fakeActions, until, DANCE_NAMES, dancesIn, playedDances, danceOutput, danceTurn, cloudJetstream, require} from './helpers/conversation.mjs';
 
 const wake = require(path.join(source, 'noggin/lib/wake.js'));
 // A go_to_sleep leaves a note for the next "Hey Jibo" open: no test may leave it for another.
@@ -131,6 +131,208 @@ test('dance runs in Noggin with a dance with music; the reply after it never dan
     const log = h.logs.find(e => e.kind === 'speak' && e.from);
     assert.equal(log.from, 'random'); assert.ok(catalog.danceStyles(log.anim).includes(log.dance));
     assert.equal(danceOutput(h).done, 'Jibo danced'); assert.match(danceOutput(h).dance, /^(a|the) /);
+    // How long the dance took, what it waited for and how its speak ended is in the log.
+    const end = h.logs.find(e => e.kind === 'dance_end');
+    assert.equal(end.dance, log.anim); assert.equal(typeof end.ms, 'number'); assert.ok('result' in end);
+    assert.equal(typeof end.waited_ms, 'number'); assert.equal(end.waited_by, 'still');
+    assert.equal(end.keys_wait, 'unknown', 'a speech without a list: not waited for'); assert.ok(!('held_by' in end));
+    h.talk.close();
+});
+
+// A dance speak that starts while the last line's animations still end is ended by them: it waits for
+// those animations (and Noggin's own clip), an event, with FINISH_MS only as the cap (D240).
+const danceAsked = async (h, n) => {
+    await youSay(h, 'can you dance for me');
+    callReply(h, 'd' + n, '', [['dance', {}, 'call_dance_' + n]]);
+    await until(() => h.logs.some(e => e.kind === 'tool_call'));
+};
+const danceSpeaks = h => h.said.filter(t => /<anim /.test(t));
+test('a dance waits for the last line\'s animations and starts when they are done, not after a fixed time', async () => {
+    const finishers = [];
+    const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'}),
+        speech: {waitForAnimDispatch: () => new Promise(r => { finishers.push(r); })}});
+    await danceAsked(h, 1);
+    await sleep(150);
+    assert.equal(danceSpeaks(h).length, 0, 'not while the line\'s animations are pending');
+    assert.ok(!h.logs.some(e => e.kind === 'dance_end'));
+    finishers.forEach(finish => finish());
+    await until(() => h.logs.some(e => e.kind === 'dance_end'));
+    const end = h.logs.find(e => e.kind === 'dance_end');
+    assert.equal(end.waited_by, 'still'); assert.ok(end.waited_ms >= 100 && end.waited_ms < Conversation.FINISH_MS);
+    assert.equal(danceSpeaks(h).length, 1); assert.ok(!end.error);
+    h.talk.close();
+});
+
+test('a dance does not wait for ever: animations that never end hold it at most FINISH_MS', async () => {
+    const before = Conversation.FINISH_MS; Conversation.FINISH_MS = 120;
+    try {
+        const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'}),
+            speech: {waitForAnimDispatch: () => new Promise(() => {})}});
+        await danceAsked(h, 1);
+        await until(() => h.logs.some(e => e.kind === 'dance_end'));
+        const end = h.logs.find(e => e.kind === 'dance_end');
+        assert.equal(end.waited_by, 'timeout'); assert.ok(end.waited_ms >= 100 && end.waited_ms < 1000);
+        h.talk.close();
+    } finally { Conversation.FINISH_MS = before; }
+});
+
+test('closing while a dance waits: no dance starts afterwards and nothing is left dancing', async () => {
+    const before = Conversation.FINISH_MS; Conversation.FINISH_MS = 150;
+    try {
+        const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'}),
+            speech: {waitForAnimDispatch: () => new Promise(() => {})}});
+        await danceAsked(h, 1);
+        h.talk.close('test');
+        await sleep(300);
+        assert.equal(danceSpeaks(h).length, 0); assert.ok(!h.logs.some(e => e.kind === 'dance_end'));
+        assert.equal(h.talk.dancing, false);
+    } finally { Conversation.FINISH_MS = before; }
+});
+
+test('dance: the style comes from this turn\'s own words, never from the talk carried in front of them', async () => {
+    const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'none'}), random: () => 0, config: {silenceSeconds: 5}});
+    heardTurn(h, 'i1');
+    h.emit({type: 'input_audio_buffer.speech_started'});
+    h.emit({type: 'input_audio_buffer.speech_stopped'});
+    h.emit({type: 'input_audio_buffer.committed', item_id: 'i2'});
+    words(h, 'i1', 'he is a robot and he can do the robot');       // carried: talk about him, not a request
+    words(h, 'i2', 'Jibo, can you do a dance');
+    assert.match(h.talk.turn.transcript, /robot/, 'carried words are in front of the turn\'s text');
+    callReply(h, 'd1', '', [['dance', {}, 'call_dance_1']]);
+    await until(() => h.logs.some(e => e.kind === 'speak' && e.from));
+    const log = h.logs.find(e => e.kind === 'speak' && e.from);
+    assert.equal(log.from, 'random'); assert.notEqual(log.dance, 'robot');
+    h.talk.close();
+});
+
+test('dance: a dance the model calls in a tool follow-up still takes its style from the person\'s own words', async () => {
+    const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'none'}), random: () => 0});
+    await youSay(h, 'Jibo, do the robot dance');
+    callReply(h, 'a1', '', [['set_volume', {change: 'up'}, 'call_volume']]);
+    await until(() => h.sent.filter(e => e.type === 'response.create').length >= 1);
+    callReply(h, 'a2', '', [['dance', {}, 'call_dance']]);
+    await until(() => h.logs.some(e => e.kind === 'speak' && e.from));
+    const log = h.logs.find(e => e.kind === 'speak' && e.from);
+    assert.equal(log.dance, 'robot'); assert.equal(log.from, 'keyword');
+    h.talk.close();
+});
+
+test('dance: words that arrive after the tool follow-up began are the dance\'s own words too', async () => {
+    const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'none'}), random: () => 0});
+    heardTurn(h, 'i1');                                       // no words yet
+    callReply(h, 'a1', '', [['set_volume', {change: 'up'}, 'call_volume']]);
+    await until(() => h.sent.filter(e => e.type === 'response.create').length >= 1);
+    words(h, 'i1', 'Jibo, do the robot dance');               // transcribed only now
+    callReply(h, 'a2', '', [['dance', {}, 'call_dance']]);
+    await until(() => h.logs.some(e => e.kind === 'speak' && e.from));
+    const log = h.logs.find(e => e.kind === 'speak' && e.from);
+    assert.equal(log.dance, 'robot'); assert.equal(log.from, 'keyword');
+    h.talk.close();
+});
+
+test('dance: a line with the dance expression takes its style from the turn\'s own words, not the carried talk', async () => {
+    const h = await listening({classify: () => Promise.resolve({label: 'dance'}), random: () => 0, config: {silenceSeconds: 5}});
+    heardTurn(h, 'i1');
+    h.emit({type: 'input_audio_buffer.speech_started'});
+    h.emit({type: 'input_audio_buffer.speech_stopped'});
+    h.emit({type: 'input_audio_buffer.committed', item_id: 'i2'});
+    words(h, 'i1', 'he is a robot and he can do the robot');   // carried talk
+    words(h, 'i2', 'Jibo, can you do a dance');
+    reply(h, 'r1', 'Sure, here we go!');
+    await until(() => h.logs.some(e => e.kind === 'speak' && e.from));
+    const log = h.logs.find(e => e.kind === 'speak' && e.from);
+    assert.equal(log.from, 'random'); assert.notEqual(log.dance, 'robot');
+    h.talk.close();
+});
+
+test('a dance waits until speech lists no animation still playing, and logs what held it (D242)', async () => {
+    const playing = [{animation: {name: 'expression_clip'}}];
+    const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'})});
+    h.jibo.embodied._embodied = {speech: {playingKeys: playing}};   // the real speech object behind the skill's wrapper
+    await danceAsked(h, 1);
+    await sleep(150);
+    assert.equal(danceSpeaks(h).length, 0, 'not while speech still plays an animation');
+    playing.length = 0;
+    await until(() => h.logs.some(e => e.kind === 'dance_end'));
+    const end = h.logs.find(e => e.kind === 'dance_end');
+    assert.equal(end.keys_wait, 'free'); assert.equal(end.waited_by, 'still'); assert.ok(end.waited_ms >= 100);
+    assert.deepEqual(end.held_by, ['expression_clip']);
+    h.talk.close();
+});
+
+test('held_by is what speech listed when the list wait began, not what it listed before the line\'s animations ended', async () => {
+    const finishers = [], playing = [{animation: {name: 'blink'}}];
+    const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'}),
+        speech: {waitForAnimDispatch: () => new Promise(r => { finishers.push(r); })}});
+    h.jibo.embodied._embodied = {speech: {playingKeys: playing}};
+    await danceAsked(h, 1);
+    await sleep(100);
+    playing.length = 0;                                  // the list empties while the line's animations are still pending
+    finishers.forEach(finish => finish());
+    await until(() => h.logs.some(e => e.kind === 'dance_end'));
+    const end = h.logs.find(e => e.kind === 'dance_end');
+    assert.equal(end.keys_wait, 'free'); assert.ok(!('held_by' in end));
+    h.talk.close();
+});
+
+test('a dance does not wait for ever for speech\'s animations either: FINISH_MS holds it, and closing ends the wait', async () => {
+    const before = Conversation.FINISH_MS; Conversation.FINISH_MS = 120;
+    try {
+        const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'})});
+        h.jibo.embodied._embodied = {speech: {playingKeys: ['stuck']}};
+        await danceAsked(h, 1);
+        await until(() => h.logs.some(e => e.kind === 'dance_end'));
+        const end = h.logs.find(e => e.kind === 'dance_end');
+        assert.equal(end.keys_wait, 'timeout'); assert.equal(end.waited_by, 'timeout'); assert.ok(end.waited_ms >= 100 && end.waited_ms < 1000);
+        h.talk.close();
+    } finally { Conversation.FINISH_MS = before; }
+    const closed = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'})});
+    closed.jibo.embodied._embodied = {speech: {playingKeys: ['stuck']}};
+    await danceAsked(closed, 1);
+    closed.talk.close('test');
+    await sleep(120);
+    assert.ok(!closed.logs.some(e => e.kind === 'dance_end')); assert.equal(danceSpeaks(closed).length, 0);
+    assert.equal(closed.talk.speaking, false, 'the wait ended with the close, not at the cap');
+    assert.ok(closed.logs.some(e => e.kind === 'tool_result' && e.name === 'dance' && e.ok === false));
+});
+
+test('a list on the wrapper object a skill gets is not the real one: only the list behind _embodied is read', async () => {
+    const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'}), speech: {playingKeys: ['on the wrapper']}});
+    await danceAsked(h, 1);
+    await until(() => h.logs.some(e => e.kind === 'dance_end'));
+    const end = h.logs.find(e => e.kind === 'dance_end');
+    assert.equal(end.keys_wait, 'unknown'); assert.ok(!('held_by' in end));
+    h.talk.close();
+});
+
+test('a speech object that throws or has no list never fails the dance, and only a listed entry holds it', async () => {
+    const before = Conversation.FINISH_MS; Conversation.FINISH_MS = 150;
+    try {
+        for (const [held, make] of [
+            [false, jibo => Object.defineProperty(jibo.embodied, '_embodied', {get() { throw Error('no real speech'); }})],
+            [false, jibo => { jibo.embodied._embodied = {speech: {playingKeys: 'not a list'}}; }],
+            [true, jibo => { jibo.embodied._embodied = {speech: {playingKeys: [{get animation() { throw Error('odd entry'); }}]}}; }]]) {   // listed, so waited for up to the cap, but its name is never read into a failure
+            const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'})});
+            make(h.jibo);
+            await danceAsked(h, 1);
+            await until(() => h.logs.some(e => e.kind === 'dance_end'));
+            const end = h.logs.find(e => e.kind === 'dance_end');
+            assert.equal(danceSpeaks(h).length, 1, 'the dance still plays');
+            assert.equal(end.waited_by, held ? 'timeout' : 'still');
+            if (!held) assert.equal(end.keys_wait, 'unknown');
+            h.talk.close();
+        }
+    } finally { Conversation.FINISH_MS = before; }
+});
+
+test('dance log: a dance whose speak fails is logged with its error, and Jibo is not left dancing', async () => {
+    const h = await listening({actions: fakeActions(), classify: () => Promise.resolve({label: 'dance'}),
+        speech: {speak: text => /<anim /.test(text) ? Promise.reject(new Error('speak_failed')) : sleep(10)}});
+    await danceTurn(h, 'can you dance for me', 1);
+    const end = h.logs.find(e => e.kind === 'dance_end');
+    assert.equal(end.error, 'speak_failed'); assert.ok(!('result' in end));
+    assert.equal(h.talk.dancing, false);
+    assert.equal(danceOutput(h).ok, false);
     h.talk.close();
 });
 

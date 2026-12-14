@@ -441,7 +441,7 @@ class Conversation {
         if (this.lateWords(turn, event.item_id, said)) return;
         if (!turn || turn.transcript !== undefined || !this.mine(turn, event.item_id)) return;
         const before = carriedText(turn.before);
-        turn.own = said; turn.transcript = joinWords(before, said); turn.transcriptAt = this.now(); this.heard = turn.transcript;
+        turn.own = said; turn.transcript = joinWords(before, said); turn.transcriptAt = this.now(); this.heard = said;
         this.log.write({kind: 'you', turn: turn.n, text: said, before: before ? true : undefined});
         if (!turn.transcript) return this.skip(turn, 'empty_transcript');
         // The turn's own words too: carried words in front of a goodbye would hide it.
@@ -490,7 +490,7 @@ class Conversation {
         if (!late || (late !== true && itemId && late !== itemId)) return false;
         turn.lateItem = null;
         this.log.write({kind: 'you', turn: turn.n, text: said, late: true});
-        if (said) { turn.transcript = said; this.heard = said; }
+        if (said) { turn.transcript = said; turn.own = said; this.heard = said; }
         if (ttsText.isStop(said)) turn.goodbye = true;
         return true;
     }
