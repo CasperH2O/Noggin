@@ -258,6 +258,7 @@ The tests and tools run on a current Node.
 | `noggin/lib/apps.js` | the skills, apps and games the tools open, the extra apps of `openApps`, and suggestions from BEacon |
 | `noggin/lib/clock.js` | Jibo's local time, how a time is said, and the clock's timer and alarm |
 | `noggin/lib/comeback.js`, `cloud-turn.js` | coming back to Noggin after another skill or Jibo's cloud answered |
+| `noggin/lib/orient-hj.js` | keeps Jibo from turning toward a "Hey Jibo" while a dance plays or the cloud's pretend turn is asked |
 | **Memory** | |
 | `noggin/lib/memory.js` | the facts and notes Jibo keeps, and the memory tools |
 | `noggin/lib/recap.js` | after each conversation: a note and new facts, written by a small model |

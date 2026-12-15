@@ -8,7 +8,7 @@ import {source, catalog, realtime, actions, Conversation, DEFAULTS, sleep, ANIMD
 
 const wake = require(path.join(source, 'noggin/lib/wake.js'));
 // A go_to_sleep leaves a note for the next "Hey Jibo" open: no test may leave it for another.
-afterEach(() => wake.clear());
+afterEach(() => { wake.clear(); delete global.nogginOrientHj; });
 
 // ---- actions ----
 test('actions: tools go in session.update, open_app with the built-in apps and the openApps setting\'s extras; no tools without actions', async () => {
@@ -1093,4 +1093,134 @@ test('timer tools: the instructions and tool descriptions say to call them witho
     assert.doesNotMatch(text, /"Okay!"/);
     const tools = require(path.join(source, 'noggin/lib/actions.js')).tools({});
     for (const name of ['get_time', 'set_timer', 'cancel_timer', 'set_alarm', 'cancel_alarm', 'use_skill', 'play_game', 'open_app']) assert.match(tools.find(t => t.name === name).description, /without saying anything first/);
+});
+
+// ---- turning to "Hey Jibo" during a dance ----
+// Jibo's action system with the orientToHJ switch (its goal provider listens while it is on), and the
+// touch calls the conversation makes on it.
+const orientAction = (listening = true) => {
+    const calls = [], action = {holds: [], setHoldHeadToQuitDuration(ms) { this.holds.push(ms); }, resetHoldToQuitTime() { this.holds.push('reset'); },
+        hjGoalProvider: {listening: listening}, configure(o) { calls.push(o.orientToHJ); action.hjGoalProvider.listening = o.orientToHJ; }};
+    return {action, calls};
+};
+const startDance = async (a, speak) => {
+    const h = await listening({actions: fakeActions(), action: a.action, speech: {speak: (text, opts) => { h.said.push(text); return /<anim name=/.test(text) ? speak(text) : sleep(10); }}});
+    return h;
+};
+
+test('a dance keeps Jibo from turning to "Hey Jibo" until its speak ends, and logs it', async () => {
+    const a = orientAction();
+    let finish;
+    const h = await startDance(a, () => new Promise(r => { finish = r; }));
+    const done = h.talk.runLocal('dance', {}, null);
+    await until(() => h.talk.dancing);
+    assert.deepEqual(a.calls, [false], 'off for the dance');
+    // The watchdog outlasts a dance refused by its voice and played again without words (two speaks).
+    assert.ok(global.nogginOrientHj.list[0].until - Date.now() > 90000, 'the limit covers both speaks');
+    assert.equal(a.action.hjGoalProvider.listening, false);
+    await sleep(50);
+    assert.deepEqual(a.calls, [false], 'still off while the dance plays');
+    finish();
+    await done;
+    assert.deepEqual(a.calls, [false, true], 'back on when the speak is over');
+    assert.equal(h.logs.find(e => e.kind === 'dance_end').orient_hj, 'off');
+    h.talk.close();
+});
+
+test('a dance whose speak fails turns Jibo back to "Hey Jibo" too', async () => {
+    const a = orientAction();
+    const h = await startDance(a, () => Promise.reject(Error('speech broke')));
+    await h.talk.runLocal('dance', {}, null).catch(() => {});
+    assert.deepEqual(a.calls, [false, true]);
+    const end = h.logs.find(e => e.kind === 'dance_end');
+    assert.equal(end.orient_hj, 'off'); assert.match(end.error, /speech broke/);
+    h.talk.close();
+});
+
+test('closing during a dance turns Jibo back to "Hey Jibo" at once, though the speak never answers', async () => {
+    const a = orientAction();
+    const h = await startDance(a, () => new Promise(() => {}));
+    h.talk.runLocal('dance', {}, null);
+    await until(() => h.talk.dancing);
+    assert.deepEqual(a.calls, [false]);
+    await h.talk.close('test');
+    assert.deepEqual(a.calls, [false, true]);
+    assert.equal(h.talk.danceOrient, null);
+});
+
+test('a dance leaves "Hey Jibo" alone when another skill switched turning to it off', async () => {
+    const a = orientAction(false);
+    let finish;
+    const h = await startDance(a, () => new Promise(r => { finish = r; }));
+    const done = h.talk.runLocal('dance', {}, null);
+    await until(() => h.talk.dancing);
+    finish(); await done;
+    assert.deepEqual(a.calls, [], 'not ours to switch, on or off');
+    assert.equal(h.logs.find(e => e.kind === 'dance_end').orient_hj, 'not_ours');
+    h.talk.close();
+});
+
+test('a dance with no action system still plays', async () => {
+    const h = await startDance({action: null}, () => Promise.resolve());
+    await h.talk.runLocal('dance', {}, null);
+    assert.equal(h.logs.find(e => e.kind === 'dance_end').orient_hj, 'not_ours');
+    assert.equal(danceSpeaks(h).length, 1);
+    h.talk.close();
+});
+
+test('orient hold: counted, so the last party to let go turns it back on; others\' off is left alone; a watchdog lets go', async () => {
+    const orientHj = require(path.join(source, 'noggin/lib/orient-hj.js'));
+    const a = orientAction();
+    const first = orientHj.hold({action: a.action}), second = orientHj.hold({action: a.action});
+    assert.deepEqual(a.calls, [false], 'switched off once');
+    first(); first();
+    assert.deepEqual(a.calls, [false], 'one holder left, releasing twice counts once');
+    second();
+    assert.deepEqual(a.calls, [false, true]);
+    // Someone else's switch: no hold, nothing touched.
+    const theirs = orientAction(false);
+    assert.equal(orientHj.hold({action: theirs.action}), null); assert.deepEqual(theirs.calls, []);
+    // No action system, or one that refuses.
+    assert.equal(orientHj.hold({}), null);
+    const refusing = {configure() { throw Error('no'); }, hjGoalProvider: {listening: true}};
+    assert.equal(orientHj.hold({action: refusing}), null);
+    assert.equal(global.nogginOrientHj.list.length, 0, 'a refused hold counts for nothing');
+    // The watchdog: a party that never lets go.
+    const w = orientAction();
+    orientHj.hold({action: w.action}, 40);
+    assert.deepEqual(w.calls, [false]);
+    await sleep(90);
+    assert.deepEqual(w.calls, [false, true]);
+    assert.equal(global.nogginOrientHj.list.length, 0);
+});
+
+test('orient hold: a hold nobody released (its page was torn down) is dropped by the next one, which then owns the switch', () => {
+    const orientHj = require(path.join(source, 'noggin/lib/orient-hj.js'));
+    // What a dead page leaves: a record past its deadline, the switch still off.
+    global.nogginOrientHj = {list: [{until: Date.now() - 1}]};
+    const a = orientAction(false);
+    const release = orientHj.hold({action: a.action});
+    assert.ok(release, 'the off switch after a stale hold is ours, not another skill\'s');
+    assert.deepEqual(a.calls, [false]); assert.equal(global.nogginOrientHj.list.length, 1, 'the stale one is not counted');
+    release();
+    assert.deepEqual(a.calls, [false, true]); assert.equal(global.nogginOrientHj.list.length, 0);
+    // A live hold is not dropped, and the limit of any hold is capped.
+    const live = orientHj.hold({action: orientAction().action}, 10 * 60 * 1000);
+    assert.ok(global.nogginOrientHj.list[0].until - Date.now() <= 120000, 'at most two minutes');
+    live();
+});
+
+test('orient hold: a dance and a cloud handover at once keep it off until both are done', async () => {
+    const orientHj = require(path.join(source, 'noggin/lib/orient-hj.js'));
+    const cloudTurn = require(path.join(source, 'noggin/lib/cloud-turn.js'));
+    const a = orientAction();
+    const jibo = {action: a.action, jetstream: {mimicGlobalTurn: () => Promise.resolve()}, embodied: {listen: {disableOnce: () => {}}}};
+    const dance = orientHj.hold(jibo);
+    const turn = cloudTurn.create(jibo, {settleMs: 5, maxMs: 500});
+    await turn.ask('what is the weather');
+    assert.deepEqual(a.calls, [false], 'the handover joins the dance\'s hold');
+    dance();
+    assert.deepEqual(a.calls, [false], 'the dance ending does not turn it on under the handover');
+    turn.release();
+    assert.deepEqual(a.calls, [false, true]);
 });

@@ -94,7 +94,7 @@ class Conversation {
         this.lineLanguages[this.voice.language] = 0; this.lineLanguages.en = 0;
 
         // Tools and handovers (conversation-tools.js).
-        this.dancing = false; this.recentDances = []; this.danceCount = 0; this.announcedAt = -Infinity; this.handover = null; this.handoverTimer = null;
+        this.dancing = false; this.danceOrient = null; this.recentDances = []; this.danceCount = 0; this.announcedAt = -Infinity; this.handover = null; this.handoverTimer = null;
 
         // Touch and sight (conversation-senses.js). seenKey stays undefined until the first look.
         this.touches = null; this.touchesDue = false; this.notes = null; this.pendingPet = null; this.petting = null; this.petEndedAt = null;
@@ -734,6 +734,8 @@ class Conversation {
         if (this.rt) this.rt.close();
         this.speakTimers.forEach(timer => clearTimeout(timer)); this.speakTimers.clear();
         cleanup.push(this.thinking.stop());
+        // A dance stopped by this close no longer needs "Hey Jibo" kept from turning Jibo (D255).
+        if (this.danceOrient) { this.danceOrient(); this.danceOrient = null; }
         const midMove = this.player.busy() || this.dancing;
         const clipStopped = this.player.stopCurrent('closed');
         const speech = jibo.embodied && jibo.embodied.speech;

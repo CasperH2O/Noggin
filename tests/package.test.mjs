@@ -87,7 +87,7 @@ test('what runs while Noggin\'s screen is closed makes no microphone or camera c
     // BEam hands the microphone and camera to a skill only while its own screen is open: the background
     // script, the "Hey Jibo" watch, the comeback watch and the cloud turn run outside that.
     const guarded = /\b(setHotwordMode|startLocalTurn|subscribeGlobal|startEnrollmentTurn|startNameLearningTurn|initNameLearning|createSpeakerModel|getEnrolledSpeakers|takePhoto|getCameraStream|getUserMedia|getPhoto|getPreviewUrl|setViewfinder)\b/;
-    for (const name of ['background.js', 'hey-jibo.js', 'comeback.js', 'cloud-turn.js', 'embodied-listen.js', 'budget.js', 'recap.js', 'server.js', 'usage.js', 'migrate.js']) {
+    for (const name of ['background.js', 'hey-jibo.js', 'comeback.js', 'cloud-turn.js', 'orient-hj.js', 'embodied-listen.js', 'budget.js', 'recap.js', 'server.js', 'usage.js', 'migrate.js']) {
         assert.ok(named(name), name);
         assert.doesNotMatch(text(named(name)), guarded, name);
     }

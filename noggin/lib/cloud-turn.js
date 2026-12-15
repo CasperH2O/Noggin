@@ -10,7 +10,7 @@
 // back on within ORIENT_MAX_MS. The timers belong to this module, which outlives Noggin's close.
 // Node 6: ES2015 only.
 'use strict';
-const embodiedListen = require('./embodied-listen'), subscribe = require('./events').subscribe;
+const embodiedListen = require('./embodied-listen'), subscribe = require('./events').subscribe, orientHj = require('./orient-hj');
 
 const SETTLE_MS = 300;       // after the pretend turn's direction arrived
 const ORIENT_MAX_MS = 3000;  // back on even if it never arrives
@@ -26,14 +26,14 @@ function create(jibo, options) {
         const identity = jibo.lps && jibo.lps.identity;
         return identity && identity.events && identity.events.hjEvent || null;
     }
-    // Turning to "Hey Jibo" off, unless something else already turned it off (then it is theirs).
+    // Turning to "Hey Jibo" off, unless something else already turned it off (then it is theirs);
+    // a dance holding it off as well keeps it off until both are done (lib/orient-hj.js).
     function orientOff(note) {
-        const action = jibo.action;
-        if (orient || !action || typeof action.configure !== 'function') return;
-        if (action.hjGoalProvider && action.hjGoalProvider.listening === false) return;
-        try { action.configure({orientToHJ: false}); } catch (_) { return; }
+        if (orient) return;
+        const release = orientHj.hold(jibo);
+        if (!release) return;
         // heard: the first direction; count and lastMs show whether more events came in the window.
-        const state = orient = {note: note, at: Date.now(), off: null, timer: null, heard: null, count: 0, lastMs: null};
+        const state = orient = {note: note, at: Date.now(), off: null, timer: null, heard: null, count: 0, lastMs: null, release: release};
         state.timer = setTimeout(() => orientOn('timeout'), maxMs);
         state.off = subscribe(hjEvents(), data => {
             if (orient !== state) return;
@@ -50,7 +50,7 @@ function create(jibo, options) {
         orient = null;
         clearTimeout(state.timer);
         if (state.off) state.off();
-        try { jibo.action.configure({orientToHJ: true}); } catch (_) {}
+        state.release();
         if (typeof state.note === 'function') {
             const entry = {kind: 'orient_hj', on: why, ms: Date.now() - state.at, events: state.count};
             if (state.count) Object.assign(entry, {heard: state.heard, last_ms: state.lastMs});

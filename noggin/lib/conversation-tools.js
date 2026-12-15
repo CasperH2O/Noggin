@@ -6,12 +6,14 @@
 'use strict';
 const voice = require('./voice');
 const catalog = require('./catalog'), ttsText = require('./tts-text'), actions = require('./actions'), clock = require('./clock'), apps = require('./apps');
-const delay = require('./timing').delay;
+const delay = require('./timing').delay, orientHj = require('./orient-hj');
 const heyJibo = require('./hey-jibo'), wake = require('./wake'), realtime = require('./realtime-session');
 
 const MAX_ROUNDS = 2;        // tool rounds in a row before the model must answer without one
 const RECENT_DANCES = 3;     // no dance again within this many dances (unless asked for "again")
 const DANCE_SPEAK_MS = 40000;  // the longest a dance with its music may take (D114)
+// Turning to "Hey Jibo" stays off at most this long: a dance refused by its voice is played again without words (D255).
+const DANCE_ORIENT_MAX_MS = 2 * DANCE_SPEAK_MS + 20000;
 // What a speak resolved with, short enough for the log.
 function brief(value) {
     if (value === undefined) return null;
@@ -75,12 +77,14 @@ const methods = {
     },
     // One entry per dance: how long its speak took (a dance cut short is a short `ms`), what it waited
     // for before it started (`held_by`: what speech still listed) and how the speak ended. Never throws:
-    // the dance goes on whatever the log does. `ended`: {value} or {error}, and {refused: true} when the
-    // voice refused the announcement (the result then belongs to Jibo's English notice, not the dance).
+    // the dance goes on whatever the log does. `ended`: {value} or {error}, {refused: true} when the
+    // voice refused the announcement (the result then belongs to Jibo's English notice, not the dance),
+    // and {orient}: 'off' when the dance kept Jibo from turning to "Hey Jibo", 'not_ours' when it could not (D255).
     logDanceEnd(where, startedAt, ended, waited) {
         try {
             const entry = {kind: 'dance_end', ms: this.now() - startedAt, waited_ms: waited.ms, waited_by: waited.by, keys_wait: waited.keys};
             if (waited.held.length) entry.held_by = waited.held;
+            entry.orient_hj = ended.orient;
             if (ended.refused) entry.refused = true;
             if (ended.error !== undefined) entry.error = String(ended.error && ended.error.message || ended.error).slice(0, 80);
             else entry.result = brief(ended.value);
@@ -151,6 +155,10 @@ const methods = {
         const where = {turn: turn === undefined ? null : turn, dance: name};
         const startedAt = this.now();
         this.dancing = true;
+        // A "Hey Jibo" in the dance would turn Jibo toward the voice: the dance's motors stop and its music plays on.
+        // Off for the length of the speak and back on when it ends, fails or times out, and on close (D255).
+        const release = this.danceOrient = orientHj.hold(this.jibo, DANCE_ORIENT_MAX_MS), orient = release ? 'off' : 'not_ours';
+        const turnBack = () => { if (release) release(); if (this.danceOrient === release) this.danceOrient = null; };
         let refused = false;
         // Refused by the voice skill: the dance without words, and Jibo says right away why (D175).
         const call = !(line && voiced) ? this.timedSpeak(speech, [words], DANCE_SPEAK_MS, where)
@@ -160,13 +168,13 @@ const methods = {
                 return this.timedSpeak(speech, [tag], DANCE_SPEAK_MS, where).then(() => this.sayEnglishNow());
             });
         return call.then(value => {
-            this.dancing = false;
-            this.logDanceEnd(where, startedAt, {value: value, refused: refused}, waited);
+            this.dancing = false; turnBack();
+            this.logDanceEnd(where, startedAt, {value: value, refused: refused, orient: orient}, waited);
             // A refused announcement switched the conversation: the model hears English now.
             return {name: name, style: style, from: from, announced: announced, language: this.englishSwitched ? 'en' : language};
         }, error => {
-            this.dancing = false;
-            this.logDanceEnd(where, startedAt, {error: error || 'failed', refused: refused}, waited);
+            this.dancing = false; turnBack();
+            this.logDanceEnd(where, startedAt, {error: error || 'failed', refused: refused, orient: orient}, waited);
             // Stopped half way: back to neutral (D116).
             if (this.active && !this.isPrivate()) this.player.centre({force: true});
             throw error;

@@ -2,7 +2,7 @@
 // Noggin's actions (lib/actions.js), the apps they open (lib/apps.js), time (lib/clock.js) and the
 // comeback after a handover (lib/comeback.js).
 import assert from 'node:assert/strict';
-import {test} from 'node:test';
+import {test, afterEach} from 'node:test';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
@@ -12,6 +12,9 @@ const jiboApps = require(path.join(source, 'noggin/lib/apps.js'));
 const jiboClock = require(path.join(source, 'noggin/lib/clock.js'));
 const comeback = require(path.join(source, 'noggin/lib/comeback.js'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// cloud-turn holds turning to "Hey Jibo" on a global shared by every test: none may leave a hold for the next.
+afterEach(() => { delete global.nogginOrientHj; });
 
 test('set_timer: durations become the NLU @be/clock gets from the cloud; out-of-range ones are refused', () => {
     const p = actions.plan('set_timer', '{"minutes":90}', {});
