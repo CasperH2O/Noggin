@@ -87,7 +87,7 @@ const SCHEMA = [
         help: 'When Jibo is idle, "Hey Jibo" opens Noggin instead of Jibo\'s own listening, so everything you ask goes through Noggin. Words said right after "Hey Jibo" are not heard: wait until his ring turns blue. Needs the API key.'},
     // Opening on a face (lib/face-open.js, D248, D250); faceOpen is also in BEacon's popup (D230).
     {key: 'faceOpen', type: 'bool', default: false, tab: 'behaviour', group: 'Conversation', label: 'Open when Jibo sees you',
-        help: 'When Jibo is idle and awake, someone looking at him opens Noggin, and he greets them. His own greetings and the other things he starts by himself through his cloud then stay away. After a conversation he does not start another one while they stay with him: only when they have been away for at least half a minute and the wait below is over.'},
+        help: 'When Jibo is idle and awake, someone looking at him opens Noggin, and he greets them. His own greetings and the other things he starts by himself through his cloud then stay away. After a conversation he does not start another one while he keeps seeing them: only when he has not seen their face for at least half a minute and the wait below is over.'},
     {key: 'faceOpenWho', type: 'enum', default: 'family', tab: 'behaviour', group: 'Conversation', label: 'Who opens it',
         help: 'Family: only people Jibo recognises by face (taught in the Jibo app); visitors and people passing by do not. Anyone: also a face he does not know.',
         options: [{value: 'family', label: 'Family only'}, {value: 'anyone', label: 'Anyone'}]},
@@ -98,7 +98,7 @@ const SCHEMA = [
         help: 'The language Jibo speaks in a conversation. Dutch needs the Dutch Voice skill from the store, French the French Voice skill. In Dutch or French, Jibo answers a person who speaks English in English.',
         options: [{value: 'en', label: 'English'}, {value: 'nl', label: 'Dutch (Nederlands)'}, {value: 'fr', label: 'French (Français)'}]},
     {key: 'greeting', type: 'lines', max: LINES_MAX, lineMax: 200, default: lines.firstLines('greeting'), upgrade: oneLine, tab: 'behaviour', group: 'Conversation', label: 'Greeting',
-        help: 'Said as soon as Noggin opens: one of these at random, not the same one twice in a row. Each language keeps its own. {name} is the name of the one person Jibo recognises in front of him; with nobody or several, a line without {name} is picked, or it is said without the name. None: no greeting.',
+        help: 'Said as soon as Noggin opens: one of these at random, not the same one twice in a row. Each language keeps its own. {name} is the name of the person whose face opened Noggin, or of the one family member Jibo sees when you open it another way. Otherwise a line without {name} is picked, or it is said without the name. None: no greeting.',
         none: 'No greeting in this language.'},
     {key: 'greetingExpression', type: 'enum', default: 'smile', tab: 'behaviour', group: 'Conversation', label: 'Greeting expression',
         help: 'Smile is quick and eye only.', options: greetingExpressions},
