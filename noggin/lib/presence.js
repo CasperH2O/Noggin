@@ -19,9 +19,9 @@ const NAMES = 'nogginNames', NAME_MS = 10 * 60 * 1000, NAMES_MAX = 50;
 
 function nameCache() { return shared(NAMES, () => ({ids: {}}), value => typeof value === 'object' && !!value.ids) || {ids: {}}; }
 function familyId(id) { return typeof id === 'string' && !!id && NOT_A_PERSON.indexOf(id) < 0; }
-// Metres from Jibo, from the entity's position; null without one.
-function distanceOf(person) {
-    const p = person && person.position;
+// Metres from Jibo, from a tracked face's position; null without one.
+function distanceOf(entity) {
+    const p = entity && entity.position;
     if (!p || typeof p.x !== 'number' || typeof p.y !== 'number') return null;
     const d = Math.sqrt(p.x * p.x + p.y * p.y + (typeof p.z === 'number' ? p.z * p.z : 0));
     return isFinite(d) ? Math.round(d * 100) / 100 : null;
@@ -50,9 +50,17 @@ class Presence {
         try { visible = identity && typeof identity.getVisiblePersons === 'function' ? identity.getVisiblePersons() || [] : []; } catch (_) { visible = []; }
         return Array.isArray(visible) ? visible : [];
     }
+    // The tracked faces by entity id, which carry the position the visible persons lack; null without them.
+    tracked() {
+        const identity = this.jibo.lps && this.jibo.lps.identity;
+        try {
+            const faces = identity && typeof identity.getVisibleFaces === 'function' ? identity.getVisibleFaces() : null;
+            return faces && typeof faces.get === 'function' ? faces : null;
+        } catch (_) { return null; }
+    }
     // at: the time to note the faces at (ms); now() by default.
     look(at) {
-        const now = typeof at === 'number' ? at : this.now();
+        const now = typeof at === 'number' ? at : this.now(), tracked = this.tracked();
         this.visible().forEach(person => {
             if (!person) return;
             const known = familyId(person.id);
@@ -63,7 +71,7 @@ class Presence {
             if (!key) return;
             const face = this.faces.get(key) || {key: key, entity: key.indexOf('entity:') === 0 ? key : null, id: null, first: now};
             face.last = now;
-            const distance = distanceOf(person);
+            const distance = distanceOf(tracked && tracked.get(person.entityId));
             if (distance !== null) face.distance = distance;
             if (known) { face.id = person.id; this.lookUp(person.id); }
             this.faces.set(key, face);

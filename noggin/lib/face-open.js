@@ -3,13 +3,15 @@
 // background.js. Jibo has no gaze signal: his face detector only finds faces turned to him, so a
 // face that stays in view stands in for someone looking at him. Family: a face Jibo recognises
 // opens Noggin as soon as he knows who it is. Anyone: also a face he does not know, seen for
-// ANYONE_MS within ANYONE_M. Opening first keeps Jibo's own arrival greeting from playing (D249).
-// Only while Jibo is idle and awake, and once per visit: a face seen while Jibo was busy opens
-// Noggin again only after it was out of view for AWAY_MS, and never within the cooldown after a
-// conversation (D250).
+// ANYONE_MS within ANYONE_M. While Noggin could open, Jibo's own arrival greeting is held back: it
+// outranks Noggin and would start first (D257).
+// Only while Jibo is idle and awake, and once per visit: a face seen during a conversation opens
+// Noggin again only after it was out of view for AWAY_MS, and never within the cooldown after it
+// (D250, D258). Why a face in view does not open Noggin is logged once per visit (D259).
 // Node 6: ES2015 only.
 'use strict';
 const Presence = require('./presence'), subscribe = require('./events').subscribe;
+const greetingHold = require('./greeting-hold'), comeback = require('./comeback');
 const BUSY = require('./ring').BUSY, OFF = require('./ring').OFF;
 const REASON = 'face';
 
@@ -17,12 +19,18 @@ const TICK_MS = 500;            // how often Jibo looks while face opening is on
 const MODE_MS = 5000;           // the settings are read this often, so a change applies within it
 const FAMILY_SEEN_MS = 1000;    // a recognised face in view at least this long
 const OPEN_NAME_WAIT_MS = 1000; // the open waits this long for that face's name, then goes without
-const ANYONE_MS = 3000;         // an unknown face in view this long, before Jibo's own greeting would (D249)
+const ANYONE_MS = 2000;         // an unknown face in view this long; the detector often loses a face after 2 to 3 s (D260)
 const ANYONE_M = 1.5;           // and this close; a face without a distance counts as close
-const AWAY_MS = 30000;          // out of view this long before a face seen while Jibo was busy counts again
+const AWAY_MS = 30000;          // out of view this long before a face seen during a conversation counts again
 const TURN_QUIET_MS = 30000;    // nothing opens this long after "Hey Jibo" or a cloud turn starts (D250)
 // After an accepted open the ring is watched this often, and given up after RING_MAX_MS.
 const RING_MS = 400, RING_MAX_MS = 10000;
+// Why a face in view opens nothing, for the system log (D259).
+const WHY = {
+    private: 'Jibo is in privacy mode', asleep: 'Jibo is asleep or just started', turn: 'just after "Hey Jibo" or a cloud turn',
+    cooldown: 'the wait after a conversation', comeback: 'Noggin comes back after another skill', busy: 'another skill is open', spent: 'already seen since a conversation',
+    unknown: 'a face Jibo does not recognise', far: 'too far away', soon: 'in view too briefly'
+};
 // Idle's circadian states in which Jibo is awake; any other, or none yet, opens nothing (D251).
 const AWAKE = ['ALERT', 'RELAXED'];
 
@@ -55,17 +63,22 @@ function watch(jibo, api, options) {
     const identityEvents = jibo.lps && jibo.lps.identity && jibo.lps.identity.events || {};
     let stopped = false, timer = null, ringTimer = null, presence = null;
     let mode = 'off', cooldownMs = 0, readAt = null;
-    // Faces seen while Jibo was busy, by entity and family id -> when last seen; strangersAt: the
+    // Faces seen during a conversation, by entity and family id -> when last seen; strangersAt: the
     // same for any face Jibo does not know, since its entity may change while it stays in view.
     let spent = new Map(), strangersAt = null;
-    let wasOpen = false, endedAt = null, quietUntil = -Infinity;
+    let wasOpen = false, endedAt = null, quietUntil = -Infinity, openingUntil = -Infinity;
+    let logged = new Set(), brief = null, lastFaceAt = null; // what this visit has logged
+    const holdGreeting = greetingHold.create(jibo, log);
     const idle = () => typeof api.isIdle === 'function' && api.isIdle();
     const isPrivate = () => !!(jibo.privacyController && jibo.privacyController.enabled);
     const ring = color => {
         try { if (!isPrivate() && jibo.expression && jibo.expression.setLEDColor) jibo.expression.setLEDColor(color); } catch (_) {}
     };
     const schedule = ms => { if (!stopped) timer = clock.setTimeout(tick, ms); };
-    const reset = () => { presence = null; spent = new Map(); strangersAt = null; };
+    const reset = () => {
+        presence = null; spent = new Map(); strangersAt = null;
+        logged = new Set(); brief = null; lastFaceAt = null;
+    };
     const readSettings = t => {
         readAt = t;
         let read = null;
@@ -92,16 +105,47 @@ function watch(jibo, api, options) {
         spent.forEach((at, key) => { if (t - at >= AWAY_MS) spent.delete(key); });
         if (strangersAt !== null && t - strangersAt >= AWAY_MS) strangersAt = null;
     };
-    // The face to open for, or null: a recognised one first.
-    const pick = (inView, t) => {
-        const family = inView.filter(face => face.id && t - face.first >= FAMILY_SEEN_MS && !isSpent(face, t))[0];
-        if (family) {
-            const askedAt = presence.asking.get(family.id);
-            return askedAt !== undefined && t - askedAt < OPEN_NAME_WAIT_MS ? null : family;
+    // Why this face opens nothing (a key of WHY), or null when it may.
+    const faceBlock = (face, t) => {
+        if (isSpent(face, t)) return 'spent';
+        if (face.id) {
+            const askedAt = presence.asking.get(face.id), naming = askedAt !== undefined && t - askedAt < OPEN_NAME_WAIT_MS;
+            return naming || t - face.first < FAMILY_SEEN_MS ? 'soon' : null;
         }
-        if (mode !== 'anyone') return null;
-        return inView.filter(face => !face.id && t - face.first >= ANYONE_MS && !isSpent(face, t) &&
-            (typeof face.distance !== 'number' || face.distance <= ANYONE_M))[0] || null;
+        // Jibo may still be recognising a face that just came into view.
+        if (mode !== 'anyone') return t - face.first < FAMILY_SEEN_MS ? 'soon' : 'unknown';
+        if (typeof face.distance === 'number' && face.distance > ANYONE_M) return 'far';
+        return t - face.first < ANYONE_MS ? 'soon' : null;
+    };
+    // Why no face may open Noggin now (a key of WHY), or null when one may.
+    const block = t => {
+        if (isPrivate()) return 'private';
+        if (!awake(jibo)) return 'asleep';
+        if (t < quietUntil) return 'turn';
+        if (endedAt !== null && t - endedAt < cooldownMs) return 'cooldown';
+        // The conversation goes on once the other skill is done: a new one would lose it (D261).
+        if (comeback.pending(t)) return 'comeback';
+        return null;
+    };
+    const metres = face => typeof face.distance === 'number' ? ', ' + face.distance + ' m' : '';
+    const seconds = ms => (ms / 1000).toFixed(1) + ' s';
+    const explain = (why, detail) => {
+        if (logged.has(why)) return;
+        logged.add(why);
+        log.info('face open: not opening: ' + WHY[why] + (detail || ''));
+    };
+    // The face to open for, or null: a recognised one first, also while its name is on its way.
+    const pick = (inView, t) => {
+        brief = null;
+        const faces = inView.slice().sort((a, b) => (b.id ? 1 : 0) - (a.id ? 1 : 0));
+        for (let i = 0; i < faces.length; i++) {
+            const why = faceBlock(faces[i], t);
+            if (!why) return faces[i];
+            // Too brief is only known once the face is gone (look()).
+            if (why === 'soon') { brief = faces[i]; if (faces[i].id) return null; }
+            else explain(why, metres(faces[i]));
+        }
+        return null;
     };
     const stopRing = () => { if (ringTimer !== null) { clock.clearTimeout(ringTimer); ringTimer = null; } };
     // Orange until Noggin's conversation owns the ring. Back on idle without Noggin (it closed before
@@ -120,10 +164,9 @@ function watch(jibo, api, options) {
         };
         ringTimer = clock.setTimeout(step, RING_MS);
     };
-    const ready = t => !isPrivate() && awake(jibo) && t >= quietUntil && (endedAt === null || t - endedAt >= cooldownMs);
     const openFor = (face, inView, t) => {
         // Checked again right before the open.
-        if (api.isOpen() || !idle() || !ready(t)) return;
+        if (api.isOpen() || !idle() || block(t)) return;
         const name = face.id ? presence.nameFor(face.id) || null : null, seenMs = t - face.first;
         ring(BUSY);
         let opened = false;
@@ -135,22 +178,22 @@ function watch(jibo, api, options) {
         inView.forEach(f => markSpent(f, t));
         if (!opened) { ring(OFF); log.warn('face open: Noggin did not open'); return; }
         wasOpen = true;
+        openingUntil = t + RING_MAX_MS;
         holdRing(t);
         // No name in the system log; the conversation log keeps it.
-        log.info('face open: ' + (face.id ? 'family' : 'someone') + ', seen ' + (seenMs / 1000).toFixed(1) + ' s' +
-            (typeof face.distance === 'number' ? ', ' + face.distance + ' m' : ''));
+        log.info('face open: ' + (face.id ? 'family' : 'someone') + ', seen ' + seconds(seenMs) + metres(face));
     };
     // A throw inside never ends the watch: the next tick is always scheduled.
     function tick() {
         timer = null;
         if (stopped) return;
-        try { look(); } catch (error) { log.warn('face open: ' + (error && error.message)); }
+        try { look(); } catch (error) { holdGreeting(false); log.warn('face open: ' + (error && error.message)); }
         schedule(mode === 'off' ? MODE_MS : TICK_MS);
     }
     function look() {
         const t = now();
         if (readAt === null || t - readAt >= MODE_MS || t < readAt) readSettings(t);
-        if (mode === 'off') { reset(); return; }
+        if (mode === 'off') { holdGreeting(false); reset(); return; }
         presence = presence || new Presence(jibo, now);
         // The same time for the faces as for this tick, so `face.last === t` picks those in view now.
         presence.look(t);
@@ -160,13 +203,22 @@ function watch(jibo, api, options) {
         expire(t);
         const inView = [];
         presence.faces.forEach(face => { if (face.last === t) inView.push(face); });
-        // Busy (Noggin or another skill): whoever is in view has been seen this visit. Idle: a
-        // spent face still in view stays spent.
-        if (open || !idle()) inView.forEach(face => markSpent(face, t));
-        else {
-            inView.forEach(face => keepSpent(face, t));
-            if (ready(t)) { const face = pick(inView, t); if (face) openFor(face, inView, t); }
-        }
+        if (inView.length) lastFaceAt = t;
+        else if (brief) { explain('soon', ', ' + seconds(brief.last - brief.first) + metres(brief)); brief = null; }
+        else if (lastFaceAt !== null && t - lastFaceAt >= AWAY_MS) { logged = new Set(); lastFaceAt = null; }
+        const blocked = block(t);
+        // Also just after an accepted open: until Noggin's screen is up, `open` is still false, which
+        // above counts as a conversation that ended, so `blocked` is already 'cooldown'.
+        holdGreeting(!blocked || t < openingUntil);
+        // In a conversation whoever is in view has been seen this visit; afterwards a spent face
+        // stays spent for as long as it is in view.
+        if (open) { inView.forEach(face => markSpent(face, t)); return; }
+        inView.forEach(face => keepSpent(face, t));
+        if (!inView.length || t < openingUntil) return;
+        const why = blocked || (idle() ? null : 'busy');
+        if (why) { brief = null; explain(why); return; }
+        const face = pick(inView, t);
+        if (face) openFor(face, inView, t);
     }
     const quiet = () => { quietUntil = now() + TURN_QUIET_MS; };
     // A new family id: look now rather than at the next tick.
@@ -183,6 +235,7 @@ function watch(jibo, api, options) {
         if (timer !== null) { clock.clearTimeout(timer); timer = null; }
         stopRing();
         undo.forEach(fn => fn());
+        holdGreeting(false);
         reset();
     }};
 }

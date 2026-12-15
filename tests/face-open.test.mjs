@@ -9,6 +9,7 @@ import {source, settings, realtime, harness, untilListening, notesSent, until, s
 const faceOpen = require(path.join(source, 'noggin/lib/face-open.js'));
 const Presence = require(path.join(source, 'noggin/lib/presence.js'));
 const lines = require(path.join(source, 'noggin/lib/lines.js'));
+const comeback = require(path.join(source, 'noggin/lib/comeback.js'));
 
 function emitter() {
     const fns = [];
@@ -19,9 +20,14 @@ const FAMILY = {u1: {firstName: 'Emma', nickName: ''}, u2: {firstName: 'Robert',
 function fakeJibo(over = {}) {
     const jibo = {reads: 0, asked: [], leds: [], state: 'ALERT', privacyController: {enabled: false},
         visible: [],
-        lps: {identity: {getVisiblePersons: () => { jibo.reads++; return jibo.visible; }, events: {idAcquired: emitter()}}},
+        // As Jibo's SDK: the visible persons have no position, the tracked faces (a Map) do.
+        lps: {identity: {getVisiblePersons: () => { jibo.reads++; return jibo.visible.map(p => ({id: p.id, entityId: p.entityId})); },
+            getVisibleFaces: () => new Map(jibo.visible.map(p => [p.entityId, {id: p.entityId, position: p.position}])),
+            events: {idAcquired: emitter()}}},
         kb: {loop: {getUserNodeById: id => { jibo.asked.push(id); return over.slowNames ? new Promise(() => {}) : Promise.resolve(FAMILY[id] || null); }}},
-        action: {getState: () => ({partOfDay: 'DAY', circadianState: jibo.state})},
+        greeting: [],   // what Jibo's own greeting switch was set to, true = held back
+        action: {getState: () => ({partOfDay: 'DAY', circadianState: jibo.state}),
+            _runtime: {proactive: {disableProactiveTrigger: false, setDisableProactiveTrigger(off) { this.disableProactiveTrigger = off; jibo.greeting.push(off); }}}},
         jetstream: {events: {hjHeard: emitter(), globalTurnStarted: emitter()}},
         expression: {setLEDColor: c => jibo.leds.push(c.join(','))}};
     return jibo;
@@ -132,11 +138,11 @@ test('a new family id is looked at at once, not at the next tick', async () => {
     w.stop();
 });
 
-test('anyone: a face Jibo does not know opens after 3 s within 1.5 m; a farther one does not; one without a distance counts as close', async () => {
+test('anyone: a face Jibo does not know opens after 2 s within 1.5 m; a farther one does not; one without a distance counts as close', async () => {
     let {jibo, api, clock, w} = setup({mode: 'anyone'});
     jibo.visible = [stranger(5, 1.2)];
-    await run(clock, 2500);
-    assert.equal(api.opened.length, 0, 'not before 3 s');
+    await run(clock, 1500);
+    assert.equal(api.opened.length, 0, 'not before 2 s');
     await run(clock, 1000);
     assert.equal(api.opened.length, 1);
     assert.equal(api.opened[0].id, null); assert.equal(api.opened[0].person, null);
@@ -194,7 +200,7 @@ test('after "Hey Jibo" or a cloud turn starts, nothing opens for 30 s', async ()
     }
 });
 
-test('once per visit: whoever Jibo saw while busy opens nothing while they stay, and again only after 30 s out of view and the wait', async () => {
+test('once per visit: whoever Jibo saw during a conversation opens nothing while they stay, and again only after 30 s out of view and the wait', async () => {
     const {jibo, api, clock, w} = setup({cooldownMs: 60000});
     jibo.visible = [emma];
     await run(clock, 1500);
@@ -229,12 +235,12 @@ test('the wait: after a conversation ends, a new face opens nothing until the co
     w.stop();
 });
 
-test('anyone: a stranger re-tracked under a new entity while Jibo was busy still counts as seen', async () => {
+test('anyone: a stranger re-tracked under a new entity during a conversation still counts as seen', async () => {
     const {jibo, api, clock, w} = setup({mode: 'anyone', cooldownMs: 1000});
-    api.idle = false;
+    api.showing = true;
     jibo.visible = [stranger(1)];
     await run(clock, 5000);
-    api.idle = true;
+    api.showing = false;
     jibo.visible = [stranger(2)];
     await run(clock, 10000);
     assert.equal(api.opened.length, 0);
@@ -477,4 +483,169 @@ test('greeting: a face Jibo does not know opened Noggin: no name, even with a fa
     assert.match(h.said[0], /Hi!/);
     assert.match(notesSent(h)[0], /someone you don't recognise came and looked at you and you said "Hi!"/);
     h.talk.close();
+});
+
+// ---- Jibo's own greeting, and why nothing opens ----
+
+test('Jibo\'s own greeting is held back while Noggin may open, and back on in the wait, when switched off and on stop', async () => {
+    const {jibo, api, clock, s, w} = setup({cooldownMs: 60000});
+    await run(clock, 500);
+    assert.deepEqual(jibo.greeting, [true], 'before anyone is in view: his greeting starts the moment he recognises someone');
+    jibo.visible = [emma];
+    await run(clock, 1500);
+    assert.equal(api.opened.length, 1);
+    await run(clock, 20000);
+    assert.deepEqual(jibo.greeting, [true], 'also during the conversation');
+    api.showing = false;
+    await run(clock, 1000);
+    assert.deepEqual(jibo.greeting, [true, false], 'the wait: Jibo may greet');
+    await run(clock, 61000);
+    assert.deepEqual(jibo.greeting, [true, false, true]);
+    s.mode = 'off';
+    await run(clock, 6000);
+    assert.deepEqual(jibo.greeting, [true, false, true, false]);
+    s.mode = 'family';
+    await run(clock, 6000);
+    w.stop();
+    assert.deepEqual(jibo.greeting, [true, false, true, false, true, false]);
+});
+
+test('Jibo\'s own greeting stays held back while an accepted Noggin is still on its way in', async () => {
+    const {jibo, api, log, clock, w} = setup();
+    api.open = data => { api.opened.push(data); return true; };
+    jibo.visible = [emma];
+    await run(clock, 4000);
+    assert.equal(api.opened.length, 1);
+    assert.deepEqual(jibo.greeting, [true]);
+    assert.ok(!log.lines.some(l => /not opening/.test(l)), log.lines.join('\n'));
+    await run(clock, 9000);
+    assert.deepEqual(jibo.greeting, [true, false], 'Noggin never showed: given back');
+    w.stop();
+});
+
+test('Jibo\'s own greeting is given back when he falls asleep, goes private or hears "Hey Jibo" or a cloud turn', async () => {
+    for (const block of [
+        h => { h.jibo.state = 'ASLEEP'; },
+        h => { h.jibo.privacyController.enabled = true; },
+        h => h.jibo.jetstream.events.hjHeard.fire(),
+        h => h.jibo.jetstream.events.globalTurnStarted.fire()
+    ]) {
+        const h = setup();
+        await run(h.clock, 1000);
+        assert.deepEqual(h.jibo.greeting, [true]);
+        block(h);
+        await run(h.clock, 500);
+        assert.deepEqual(h.jibo.greeting, [true, false], block.toString());
+        h.w.stop();
+    }
+});
+
+test('a family member recognised a moment after coming into view is never logged as not recognised', async () => {
+    const {jibo, api, log, clock, w} = setup();
+    jibo.visible = [stranger(1)];
+    await run(clock, 500);
+    jibo.visible = [emma];
+    await run(clock, 1500);
+    assert.equal(api.opened.length, 1);
+    assert.ok(!log.lines.some(l => /not opening/.test(l)), log.lines.join('\n'));
+    w.stop();
+});
+
+test('a conversation that waits for another skill to finish is not replaced by a face open', async () => {
+    const {jibo, api, log, clock, w} = setup({cooldownMs: 60000});
+    api.showing = true;
+    await run(clock, 1000);
+    // Noggin hands over to a game that outlasts the wait; whoever comes into view was not seen before.
+    const be = {currentSkill: {assetPack: '@be/game'}}, back = [];
+    const watching = comeback.watch({}, be, said => back.push(said), {own: '@be/noggin', timeoutMs: 5 * 60000,
+        clock: {now: clock.now, setInterval: () => 1, clearInterval: () => {}}});
+    api.showing = false; api.idle = false;
+    await run(clock, 100000);
+    api.idle = true;
+    jibo.visible = [emma];
+    await run(clock, 5000);
+    assert.equal(api.opened.length, 0);
+    assert.ok(log.lines.some(l => /not opening: Noggin comes back after another skill/.test(l)), log.lines.join('\n'));
+    watching.cancel();   // it gives up: a face may open Noggin again
+    await run(clock, 1000);
+    assert.equal(api.opened.length, 1);
+    w.stop();
+});
+
+test('Jibo\'s own greeting: asleep, private and off leave it alone; off already is not switched on; without the switch Noggin still opens', async () => {
+    for (const block of [h => { h.jibo.state = 'ASLEEP'; }, h => { h.jibo.privacyController.enabled = true; }, h => { h.s.mode = 'off'; }]) {
+        const h = setup({mode: 'off'});
+        h.s.mode = 'family';
+        block(h);
+        await run(h.clock, 8000);
+        assert.deepEqual(h.jibo.greeting, [], block.toString());
+        h.w.stop();
+    }
+    let h = setup({mode: 'off'});
+    h.s.mode = 'family';
+    h.jibo.action._runtime.proactive.disableProactiveTrigger = true;
+    await run(h.clock, 8000);
+    h.w.stop();
+    assert.deepEqual(h.jibo.greeting, []);
+    h = setup({mode: 'off'});
+    h.s.mode = 'family';
+    delete h.jibo.action._runtime;
+    h.jibo.visible = [emma];
+    await run(h.clock, 8000);
+    assert.equal(h.api.opened.length, 1);
+    assert.equal(h.log.lines.filter(l => /cannot be held back/.test(l)).length, 1, 'said once');
+    h.w.stop();
+});
+
+test('a throw in a tick gives Jibo\'s own greeting back', async () => {
+    const {jibo, api, clock, w} = setup();
+    await run(clock, 500);
+    api.isOpen = () => { throw Error('gone'); };
+    clock.advance(500);
+    assert.deepEqual(jibo.greeting, [true, false]);
+    w.stop();
+});
+
+test('someone Jibo saw during another skill opens Noggin once he is idle again', async () => {
+    const {jibo, api, log, clock, w} = setup();
+    api.idle = false;
+    jibo.visible = [emma];
+    await run(clock, 13000);
+    assert.equal(api.opened.length, 0);
+    assert.equal(log.lines.filter(l => /not opening: another skill is open/.test(l)).length, 1);
+    api.idle = true;
+    await run(clock, 1000);
+    assert.equal(api.opened.length, 1);
+    w.stop();
+});
+
+test('why a face opens nothing is logged once per visit, without names', async () => {
+    const why = h => h.log.lines.filter(l => /not opening/.test(l)).map(l => l.replace('face open: not opening: ', ''));
+    let h = setup();
+    h.jibo.visible = [stranger(1, 1.2)];
+    await run(h.clock, 20000);
+    assert.deepEqual(why(h), ['a face Jibo does not recognise, 1.2 m']);
+    h.jibo.visible = [];
+    await run(h.clock, 31000);
+    h.jibo.visible = [stranger(2, 1.2)];
+    await run(h.clock, 2000);
+    assert.equal(why(h).length, 2, 'a new visit');
+    h.w.stop();
+    h = setup({mode: 'anyone'});
+    h.jibo.visible = [stranger(1, 3)];
+    await run(h.clock, 5000);
+    h.jibo.visible = [stranger(2, 1)];
+    await run(h.clock, 1000);
+    h.jibo.visible = [];
+    await run(h.clock, 1000);
+    assert.deepEqual(why(h), ['too far away, 3 m', 'in view too briefly, 0.5 s, 1 m']);
+    h.w.stop();
+    h = setup({cooldownMs: 60000});
+    h.jibo.visible = [emma];
+    await run(h.clock, 12000);
+    h.api.showing = false;
+    await run(h.clock, 90000);
+    assert.deepEqual(why(h), ['the wait after a conversation', 'already seen since a conversation, 1 m']);
+    assert.ok(!h.log.lines.some(l => /Emma/.test(l)));
+    h.w.stop();
 });

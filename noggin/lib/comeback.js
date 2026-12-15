@@ -10,10 +10,17 @@
 // Node 6 / Chrome 53: ES2015 only.
 'use strict';
 
-const subscribe = require('./events').subscribe, IDLE = require('./apps').IDLE;
+const subscribe = require('./events').subscribe, shared = require('./events').shared, IDLE = require('./apps').IDLE;
 const TIMEOUT_MS = 180000, QUIET_MS = 1500, POLL_MS = 250;
 // What the other skill said goes back to the model; an app may talk for up to an hour (D40).
 const SAID_MAX = 2000;
+// Until when Noggin may still come back, on Be's `global` for the face watch in background.js
+// (D261). A deadline, so a page torn down while waiting leaves nothing that lasts. ARRIVE_MS: the
+// reopened Noggin is up well within it.
+const PENDING = 'nogginComeback', ARRIVE_MS = 15000;
+function pendingHub() { return shared(PENDING, () => ({until: 0}), value => typeof value.until === 'number') || {until: 0}; }
+// True while a conversation waits for another skill to finish.
+function pending(now) { return now < pendingHub().until; }
 
 // ESML ("<speak><anim .../> it's 3:15 . </speak>") -> plain words.
 function plain(esml) {
@@ -32,6 +39,7 @@ function watch(jibo, be, back, options) {
     const said = [], start = clock.now(), restore = [];
     let saidChars = 0;
     let left = false, quietSince = null, done = false, lastKey = null;
+    pendingHub().until = start + timeoutMs;
     // Record both speech paths; skip a line the other path just recorded.
     function record(target, key) {
         if (!target || typeof target[key] !== 'function') return;
@@ -68,6 +76,7 @@ function watch(jibo, be, back, options) {
     function finish(ok, reason) {
         if (done) return; done = true;
         clock.clearInterval(timer);
+        pendingHub().until = ok ? clock.now() + ARRIVE_MS : 0;
         restore.forEach(undo => undo());
         if (unhotword) unhotword();
         if (ok) back(said.join(' ').slice(0, SAID_MAX));
@@ -86,4 +95,4 @@ function relaunch(jibo, skillID) {
     return false;
 }
 
-module.exports = {watch, relaunch, plain};
+module.exports = {watch, relaunch, plain, pending};

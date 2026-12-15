@@ -113,16 +113,25 @@ On the robot: BEacon, Store, Upload ZIP, and choose `Noggin.zip` from a release.
   while it is on, `jibo.lps.identity.getVisiblePersons()` every 500 ms through `lib/presence.js`
   (also at once on `idAcquired`). Jibo has no gaze signal; his face detector only finds faces turned
   towards him, so a face that stays in view counts as looking. Family: a recognised face in view for
-  1 s opens Noggin, after waiting up to 1 s for its name. Anyone: also an unknown face in view for
-  3 s within 1.5 m (from the entity's `position`). Only while `api.isIdle()`, not private, idle's
-  circadian state (`jibo.action.getState().circadianState`) is `ALERT` or `RELAXED`, not within 30 s
-  of `hjHeard` or `globalTurnStarted`, and not within the cooldown after Noggin closed. Anyone in
-  view while Jibo is busy counts as seen: they open nothing until they have been out of view for
-  30 s (unknown faces as one group, since their entity can change). Opening before Jibo's own
-  arrival greeting makes Be refuse that greeting, since a background open outranks a proactive
-  launch. `api.open({reason: 'face', seenAt, id, person, distance, seenMs})`; the skill reads it with
+  1 s opens Noggin, after waiting up to 1 s for its name. Anyone: also an unknown face in view for 2
+  s within 1.5 m (from the `position` in `getVisibleFaces()`; `getVisiblePersons()` has none). Only
+  while `api.isIdle()`, not private, idle's circadian state
+  (`jibo.action.getState().circadianState`) is `ALERT` or `RELAXED`, not within 30 s of `hjHeard` or
+  `globalTurnStarted`, and not within the cooldown after Noggin closed. Anyone in view during a
+  Noggin conversation counts as seen: they open nothing until they have been out of view for 30 s
+  (unknown faces as one group, since their entity can change). Jibo's own arrival greeting starts
+  the moment he recognises someone and plays through `@be/nimbus`, which outranks Noggin. So while
+  Noggin could open (these gates met, nobody needed in view yet) its trigger is switched off with
+  `jibo.action._runtime.proactive.setDisableProactiveTrigger(true)`, and back on
+  (`noggin/lib/greeting-hold.js`) in the cooldown, after "Hey Jibo", when asleep or private, when
+  the setting is off and on `stop()`. That switch is internal to BEam and holds back all of Jibo's
+  unprompted cloud launches; without it Noggin logs a warning and still opens. Nothing opens either
+  while a conversation waits for another skill to finish (`comeback.pending()`). The system log says
+  once per visit why a face in view opens nothing (`face open: not opening: ...`).
+  `api.open({reason: 'face', seenAt, id, person, distance, seenMs})`; the skill reads it with
   `faceOpen.fromResult()`. The ring turns orange before the open and is watched afterwards, as for
-  "Hey Jibo", so it goes off if Noggin closes before its conversation starts. The system log names no one.
+  "Hey Jibo", so it goes off if Noggin closes before its conversation starts. The system log names
+  no one.
 - **{name} in the greeting** (`noggin/lib/lines.js` `pickLine`, `controller.greetName()`). A face
   open names its person (nobody for a face Jibo does not know). Any other open with `{name}` in a
   greeting line of its language names the one family member in view, from a name cache
@@ -273,6 +282,7 @@ The tests and tools run on a current Node.
 | `noggin/lib/embodied-listen.js` | Jibo's own listening look (Embodied Listen): its state and clearing `disableOnce` |
 | `noggin/lib/hey-jibo.js` | "Hey Jibo" opens Noggin: the hotword watch and cancelling that hotword's cloud turn |
 | `noggin/lib/face-open.js` | seeing someone opens Noggin: the face watch in the background script |
+| `noggin/lib/greeting-hold.js` | holds back Jibo's own greeting while a face could open Noggin |
 | **When something is wrong** | |
 | `noggin/lib/trouble.js` | what went wrong when Noggin cannot talk, and how Jibo says it |
 | `noggin/lib/setup-screen.js` | the QR code screen to the settings page |
