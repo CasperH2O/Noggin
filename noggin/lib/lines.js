@@ -128,15 +128,30 @@ function firstLines(key) {
 }
 // One of the greeting or comeback lines (`key`) at random, not the one picked last time when there
 // is another (D225); '' for an empty list (no line). The last pick is kept while the skill runs.
+// name: whom Jibo recognises, for `{name}` in a line; without one, lines without `{name}` come first
+// and a line that has it is said without it ("Hi, {name}!" -> "Hi!").
 const lastPicked = {};
-function pickLine(key, list, random) {
-    const all = Array.isArray(list) ? list : [];
-    const fresh = all.filter(line => line !== lastPicked[key]);
-    const from = fresh.length ? fresh : all;
+const NAME = /\{name\}/i;
+function pickLine(key, list, random, name) {
+    const all = (Array.isArray(list) ? list : []).filter(line => typeof line === 'string');
+    const plain = all.filter(line => !NAME.test(line));
+    const pool = name || !plain.length ? all : plain;
+    const fresh = pool.filter(line => line !== lastPicked[key]);
+    const from = fresh.length ? fresh : pool;
     if (!from.length) return '';
     const line = from[Math.min(from.length - 1, Math.floor((random || Math.random)() * from.length))];
     lastPicked[key] = line;
-    return line;
+    return fillName(line, name);
 }
+// `{name}` filled in, or left out with the comma or space next to it; '' when no words are left.
+function fillName(line, name) {
+    if (!NAME.test(line)) return line;
+    if (name) return line.replace(/\{name\}/gi, () => name);
+    const out = line.replace(/^\s*\{name\}[\s,]*/i, '').replace(/[\s,]*\{name\}/gi, '').trim();
+    if (!out.replace(/[\s.,!?;:\u00a1\u00bf'"\u2026-]+/g, '')) return '';
+    return line.trim().search(NAME) === 0 ? out.charAt(0).toUpperCase() + out.slice(1) : out;
+}
+// True when a line of `list` has `{name}`.
+function hasName(list) { return Array.isArray(list) && list.some(line => typeof line === 'string' && NAME.test(line)); }
 
-module.exports = {LINES, LANGUAGES, say, firstLines, pickLine};
+module.exports = {LINES, LANGUAGES, say, firstLines, pickLine, fillName, hasName};

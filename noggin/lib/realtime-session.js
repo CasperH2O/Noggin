@@ -247,5 +247,14 @@ function presenceNote(here) {
     return about + 'now sees ' + list + '. Who you see is not always who is talking. Never answer this note alone.]';
 }
 
+// Seeing someone opened the conversation (D253): person is their name or null; family: Jibo knows
+// them; said: the greeting Jibo just said, or ''.
+function faceNote(person, family, said) {
+    const who = person || (family ? 'someone from your family' : "someone you don't recognise");
+    const greeted = said ? ' and you said "' + String(said).slice(0, 200) + '"' : '';
+    return '[A note, not speech: you started this conversation because ' + who + ' came and looked at you' + greeted +
+        '. They did not ask to talk: wait for them, keep your first reply short, and never answer this note alone.]';
+}
+
 module.exports = {LANGUAGES, DEFAULT_REASONING, transcription, reasoningEffort, sessionUpdate, textDelta, systemItem, memorySetup, voiceSetup,
-    instructions, forConfig, sessionNote, englishNote, resumeNote, reconnectNote, missedNote, touchNote, presenceNote};
+    instructions, forConfig, sessionNote, englishNote, resumeNote, reconnectNote, missedNote, touchNote, presenceNote, faceNote};

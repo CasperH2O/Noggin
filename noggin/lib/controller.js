@@ -20,6 +20,9 @@ const AudioClock = require('./audio-clock'), heyJibo = require('./hey-jibo'), wa
 // Conversation's methods, by topic; mixed into the class below.
 const micMethods = require('./conversation-mic'), lineMethods = require('./conversation-lines'), toolMethods = require('./conversation-tools');
 const senseMethods = require('./conversation-senses');
+const Presence = require('./presence');
+// A greeting waits at most this long for the name of the person in front of Jibo (D252).
+const GREETING_NAME_WAIT_MS = 600;
 
 // Ring: blue while Jibo listens, orange while he thinks and speaks. Speech's hot-word glances can
 // key the ring to black, so it is re-sent after each line and every ringRefreshMs (D113).
@@ -37,7 +40,7 @@ class Conversation {
     //        connect(), mic, classify(personSaid, jiboSays), log, now(),
     //        actions: {redirect(pkg, options), cloud(phrase), handover(state), handoverFailed(), readClock(), setVolume(args), installed(pkg), localTime(), facts()} or null,
     //        resume: {pairs, tool, args, said} when coming back after a handover,
-    //        heyJibo: {heardAt} when "Hey Jibo" opened Noggin (lib/hey-jibo.js),
+    //        heyJibo: {heardAt} when "Hey Jibo" opened Noggin (lib/hey-jibo.js), face: {seenAt, id, person, distance, seenMs} when a face did (lib/face-open.js),
     //        openedAt: when the skill's open() began (Date.now()), startup: facts for the startup log,
     //        diagnose() -> {cause, detail} after an OpenAI failure (lib/trouble.js), notice: {line (a lib/lines.js key), emoji, said()} after the greeting,
     //        version: for the session log (optional), voice: lib/voice.js create() (optional), language: its choose() result, made once by the caller (optional)}
@@ -49,6 +52,7 @@ class Conversation {
         this.mic = deps.mic; this.classify = deps.classify; this.log = deps.log || {write() {}};
         this.now = deps.now || (() => Date.now()); this.random = deps.random || Math.random;
         this.acts = deps.actions || null; this.resume = deps.resume || null; this.heyJibo = deps.heyJibo || null;
+        this.face = deps.face || null; this.greetedName = null;
 
         // The conversation and its turns (this file).
         this.active = false; this.state = 'idle'; this.turn = null; this.turns = 0;
@@ -152,8 +156,13 @@ class Conversation {
         const awake = wakeNeeded ? eye.then(() => this.active ? wake.play(this.player).then(() => this.mark('woken')) : null) : eye;
         // The rest starts side by side; Jibo listens when all of it is done.
         const hotword = this.startHotwordOff();
-        const first = this.firstLine = this.firstLineText();
-        const greeted = (first ? awake.then(() => this.sayFirstLine(first)) : awake).then(() => this.sayVoiceMissing()).then(() => this.sayNotice());
+        // A greeting may name the person in front of Jibo: looked up while his eye comes up (D252).
+        const firstText = this.resume ? Promise.resolve(this.firstLineText()) : this.greetName().then(name => this.firstLineText(name));
+        const greeted = Promise.all([awake, firstText]).then(results => {
+            const first = this.firstLine = results[1];
+            this.noteFaceOpen(first);
+            return first ? this.sayFirstLine(first) : null;
+        }).then(() => this.sayVoiceMissing()).then(() => this.sayNotice());
         // A failure waits for the greeting, so Jibo finishes his "Hi!" before he apologises.
         const afterGreeting = promise => promise.catch(error => greeted.then(() => { throw error; }));
         // The classifier does not need the realtime session: its slow first answers (D93) happen
@@ -168,7 +177,7 @@ class Conversation {
             // The model speaks next (a comeback without a fixed line): listening starts after its reply.
             if (replying === true || !this.active) return;
             // After the first line too, the mic stays closed for echoTailMs, so Jibo never hears his own voice.
-            const tail = first && this.marks.first_speech_done !== undefined ? Math.max(0, config.echoTailMs - (this.now() - this.t0 - this.marks.first_speech_done)) : 0;
+            const tail = this.firstLine && this.marks.first_speech_done !== undefined ? Math.max(0, config.echoTailMs - (this.now() - this.t0 - this.marks.first_speech_done)) : 0;
             return Promise.all([delay(tail), this.settle()]).then(() => this.listen());
         }).catch(error => this.fail(error));
         return this.done;
@@ -211,10 +220,42 @@ class Conversation {
     // The first line is fixed text: Jibo says it as soon as his eye shows, while OpenAI connects.
     // That is a greeting, or, back from the clock, a comeback line ("Anything else?"): one of the
     // lines of the language Jibo speaks, so English ones when the Dutch or French voice is missing (D225).
-    firstLineText() {
+    // name: for {name} in a greeting, or null.
+    firstLineText(name) {
         const key = this.resume ? 'comeback' : 'greeting';
         const own = (this.resume ? this.config.comebackLine : this.config.greeting) || {};
-        return lines.pickLine(key, own[this.language], this.random);
+        return lines.pickLine(key, own[this.language], this.random, this.resume ? null : name || null);
+    }
+    // Whom the greeting names: the person whose face opened Noggin (none for a face Jibo does not
+    // know), else the one family member Jibo sees now; null for nobody, several, or a name that takes
+    // longer than GREETING_NAME_WAIT_MS. Only looked up for a face open (its note names them) or a
+    // greeting with {name}, so "Hi!" is never held up. Never rejects.
+    greetName() {
+        const face = this.face;
+        if (face && face.person) return Promise.resolve(face.person);
+        if (face && !face.id) return Promise.resolve(null);
+        if (!face && !lines.hasName((this.config.greeting || {})[this.language])) return Promise.resolve(null);
+        if (this.isPrivate()) return Promise.resolve(null);
+        return Promise.resolve().then(() => {
+            const presence = new Presence(this.jibo, this.now);
+            const ids = face ? [face.id] : presence.familyNow();
+            if (ids.length !== 1) return null;
+            return Promise.race([presence.nameOf(ids[0]), delay(GREETING_NAME_WAIT_MS).then(() => null)]);
+        }).catch(() => null).then(name => {
+            this.mark('name');
+            this.boot.greet_name = !!name;
+            this.greetedName = name || null;
+            return name;
+        });
+    }
+    // Seeing someone opened Noggin: logged, and with names allowed to leave Jibo, told to the model
+    // before it first hears the person (D253).
+    noteFaceOpen(said) {
+        const face = this.face;
+        if (!face || !this.active) return;
+        const person = face.person || (face.id ? this.greetedName : null) || null;
+        this.log.write({kind: 'face_open', person: person, family: !!face.id, seen_ms: face.seenMs, distance: face.distance});
+        if (this.config.presence !== false) this.note('opened', realtime.faceNote(person, !!face.id, said));
     }
     sayFirstLine(first) {
         if (!this.active) return;

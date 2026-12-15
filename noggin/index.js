@@ -14,6 +14,7 @@ const openai = require('./lib/openai'), ttsText = require('./lib/tts-text'), rea
 const actions = require('./lib/actions'), clock = require('./lib/clock'), comeback = require('./lib/comeback'), createLog = require('./lib/log');
 const memory = require('./lib/memory'), recap = require('./lib/recap'), trouble = require('./lib/trouble'), budget = require('./lib/budget');
 const SetupScreen = require('./lib/setup-screen'), ExpressionPlayer = require('./lib/expression'), heyJibo = require('./lib/hey-jibo');
+const faceOpen = require('./lib/face-open');
 const voice = require('./lib/voice'), lines = require('./lib/lines');
 const fs = require('fs');
 const OWN = require('./package.json').name, VERSION = require('./package.json').version;
@@ -28,7 +29,7 @@ const cloudTurn = require('./lib/cloud-turn').create(jibo);
 function stopWatching() { if (watcher) { const w = watcher; watcher = null; w.cancel(); } }
 
 class Noggin extends BeSkill {
-    // result: what opened the skill; "Hey Jibo" through background.js is recognised (D132).
+    // result: what opened the skill; "Hey Jibo" (D132) and seeing someone (D248) through background.js are recognised.
     open(result) {
         const generation = this.generation = (this.generation || 0) + 1;
         const current = () => generation === this.generation;
@@ -42,13 +43,15 @@ class Noggin extends BeSkill {
         if (back) startup.since_comeback_ms = openedAt - back.at;
         const hey = heyJibo.fromResult(result);
         if (hey) startup.since_hey_jibo_ms = openedAt - hey.heardAt;
+        const face = hey ? null : faceOpen.fromResult(result);
+        if (face) startup.since_face_ms = openedAt - face.seenAt;
         // A voice launch while Noggin is open makes Be call open() again without close() (D160).
         const released = this.release();
         // Closed while the old conversation was still ending: start nothing (D166).
         released.then(() => {
             if (!current()) return 'closed';
             settings.adoptOldData(log);
-            return this.talk(settings.dataDir(), back, openedAt, startup, hey);
+            return this.talk(settings.dataDir(), back, openedAt, startup, hey, face);
         }).then(reason => {
             if (current()) log.info('conversation ended: ' + reason);
         }, error => {
@@ -98,8 +101,9 @@ class Noggin extends BeSkill {
         const wanted = settings.load(dataDir).config.language;
         return voice.create({language: wanted}).choose(wanted).language;
     }
-    // hey: {heardAt} when "Hey Jibo" opened Noggin (lib/hey-jibo.js), else null.
-    talk(dataDir, back, openedAt, startup, hey) {
+    // hey: {heardAt} when "Hey Jibo" opened Noggin (lib/hey-jibo.js), else null; face: the same for
+    // seeing someone (lib/face-open.js).
+    talk(dataDir, back, openedAt, startup, hey, face) {
         const generation = this.generation;
         let config;
         try { config = settings.read(dataDir); }
@@ -144,6 +148,7 @@ class Noggin extends BeSkill {
             } : null,
             resume: back,
             heyJibo: hey || null,
+            face: face || null,
             openedAt: openedAt,
             startup: startup,
             diagnose: () => trouble.diagnose(config, openai.asker(config), {stopped: () => this.session !== session}),

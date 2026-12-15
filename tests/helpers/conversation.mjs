@@ -81,7 +81,7 @@ function harness(over = {}) {
     const classify = over.classify || ((person, line) => Promise.resolve({label: /dog|puppy/i.test(line) ? 'happy' : 'none', ms: 5}));
     const talk = new Conversation({jibo, config, instructions: 'be Jibo', sessionNote: over.note, connect, classify, diagnose: over.diagnose, notice: over.notice,
         mic: over.mic || {start: f => { onBlock = f; starts++; return Promise.resolve(); }, stop: () => { onBlock = null; }, label: 'arecord default', rate: 48000, kind: 'arecord'},
-        log: {write: e => logs.push(e)}, actions: over.actions || null, resume: over.resume || null, heyJibo: over.heyJibo || null, openedAt: over.openedAt, startup: over.startup,
+        log: {write: e => logs.push(e)}, actions: over.actions || null, resume: over.resume || null, heyJibo: over.heyJibo || null, face: over.face || null, openedAt: over.openedAt, startup: over.startup,
         random: over.random || (() => 0.5), version: over.version, now: over.now});
     // One known animation per mood (the catalogue's random pick has its own tests).
     if (!over.realChoose) talk.choose = label => !label || label === 'none' ? null : TEST_ANIM[label] || catalog.animFor(label);

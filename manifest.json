@@ -1,6 +1,6 @@
 {
   "name": "Noggin",
-  "version": "0.8.10",
+  "version": "0.8.11",
   "supported": "3.2.0",
   "type": "skill",
   "themes": false,
@@ -9,6 +9,8 @@
       "description": "For more advanced settings, see <Jibo's IP address>:8131. This page might not be accessible when advanced security is active." },
     { "id": "heyJibo", "type": "boolean", "label": "Open on \"Hey Jibo\"", "default": false,
       "description": "\"Hey Jibo\" opens Noggin instead of Jibo's own listening. Words said right after are not heard: wait for the blue ring." },
+    { "id": "faceOpen", "type": "boolean", "label": "Open when Jibo sees you", "default": false,
+      "description": "Looking at Jibo while he is idle and awake opens Noggin, once per visit. Family only unless set to Anyone on Noggin's page. Each opening is a paid conversation." },
     { "id": "presence", "type": "boolean", "label": "Tell Noggin who Jibo sees", "default": true,
       "description": "When Jibo recognises someone of his family by face, their name goes to OpenAI as a note, so he can greet them. Off: no names leave Jibo." },
     { "id": "memory", "type": "boolean", "label": "Memory", "default": true,

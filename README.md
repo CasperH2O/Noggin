@@ -12,14 +12,15 @@ Noggin needs BEam 3.2.0 or newer, an internet connection and your own OpenAI API
 2. On the **Brain** tab, paste your OpenAI API key and tap **Save**. **Test key** checks it with OpenAI first.
 3. Tap **Noggin** in Jibo's menu and say hello.
 
-The key, "Hey Jibo", who Jibo sees and the two memory switches are also in **Settings** under Noggin in BEacon. Like the full page, they have no password.
+The key, "Hey Jibo", opening when Jibo sees you, who Jibo sees and the two memory switches are also in **Settings** under Noggin in BEacon. Like the full page, they have no password.
 
 No key yet? Open Noggin anyway: Jibo shows a QR code on his screen that takes your phone straight to the Brain tab. Once you save the key, he starts talking.
 
 ## Talking with Jibo
 
 - Open Noggin from the menu, or say "Hey Jibo, Noggin" (also "use your noggin", "open Noggin", "talk to Noggin" and a few more, below), or switch on **Open on "Hey Jibo"** (Behaviour tab, off by default): then "Hey Jibo" opens Noggin whenever Jibo is idle, and everything you ask goes through Noggin. Say "Hey Jibo": his ring turns orange while Noggin starts, then blue when he listens. Then talk.
-- Jibo says hi as soon as Noggin opens. His ring is **blue** while he listens and **orange** while he thinks and talks.
+- Or switch on **Open when Jibo sees you** (Behaviour tab, off by default): when Jibo is idle and awake, walking up and looking at him opens Noggin and he greets you. **Who opens it** is your family only (the faces Jibo knows from the Jibo app) or anyone who stays close in front of him for a few seconds. It opens once per visit: not again until you have been out of sight for half a minute, and not within 10 minutes of the last conversation (you can change that). Every opening is a paid OpenAI conversation, so it only happens when you switch it on.
+- Jibo says hi as soon as Noggin opens. Put **{name}** in a greeting ("Hi {name}!") and he says the name of the person he recognises in front of him; with nobody or several people, he picks a greeting without it or leaves the name out. His ring is **blue** while he listens and **orange** while he thinks and talks.
 - Talk normally and wait for his answer. He does not hear you while he speaks.
 - Say **goodbye** to end, swipe down, stay quiet for a minute, or hold his head for 3 seconds.
 - Pet his head and he reacts the way he does when idle, and knows you petted him. He chimes at each touch; a short stroke never ends the conversation. While he talks, he finishes his sentence first.
@@ -49,7 +50,7 @@ The page has seven tabs. Changes apply to the next conversation.
 
 - **Brain:** your OpenAI key and the models Noggin uses. Each model is picked from a list: the models Noggin was tested with (one is recommended), then other models your key can use. Next to each, Jibo shows whether your key can use it and when OpenAI shuts it down, and warns at the top when a chosen model is about to go.
 - **Persona:** who Jibo is: his soul, his identity and more facts about him. Everything can be changed, and **Reset to default** brings back Noggin's own text. The default persona keeps every answer right for a young child.
-- **Behaviour:** opening on "Hey Jibo", the greetings and coming-back lines (several per language, one picked at random), telling Noggin who Jibo sees, when a conversation ends, expressions and dances. Advanced settings for the microphone are folded away.
+- **Behaviour:** opening on "Hey Jibo" or when Jibo sees you, the greetings and coming-back lines (several per language, one picked at random), telling Noggin who Jibo sees, when a conversation ends, expressions and dances. Advanced settings for the microphone are folded away.
 - **Skills:** which of Jibo's skills and cloud features Noggin may use, and up to 8 extra apps it may open by name, each with a line on what it does so Noggin knows when to open it. Scan finds the skills you installed through BEacon and fills in that line from their description; add each with one click.
 - **Memory:** the facts Jibo keeps and his notes of recent conversations: add, change or delete them, export them and import them again (adding to what he knows, or replacing it), or make him forget everything. Switch memory, or learning from conversations, off here.
 - **Usage:** how often Jibo talks (conversations, time talked, average and longest, per day, and the latest ones, counted from the conversation logs, so with the logs on), and what Jibo costs on your OpenAI account: this month and what is left of your OpenAI budget, a forecast, the cost per conversation, the last 7 days per day and per model (with what Noggin uses each model for), what caching saved, and when Jibo is used. It needs an OpenAI admin key with **Read only** permission from the same organization as Jibo's key; Jibo checks that the key cannot change anything and refuses any other. Jibo asks OpenAI only when you open the tab or press Refresh.
@@ -59,7 +60,7 @@ The settings page has no password, like BEacon: anyone on your home network can 
 
 ## Permissions
 
-- **Run in the background:** Noggin's settings page on port 8131, learning from a finished conversation, the twice-daily budget check, and opening on "Hey Jibo" when you switch that on.
+- **Run in the background:** Noggin's settings page on port 8131, learning from a finished conversation, the twice-daily budget check, and opening on "Hey Jibo" or on seeing someone when you switch those on.
 - **Microphone:** switching Jibo's own "Hey Jibo" off while Noggin has the microphone, so it does not cut in. Only while Noggin is open.
 - **Run programs:** Noggin records the microphone with a separate small program (arecord) while a conversation is open. If the microphone or its driver fails, only that program stops: inside Jibo's own process the same failure could freeze his face and body. This permission lets a skill start any program on Jibo, so it is only used for that one.
 - **Reach Jibo's own services:** the settings page asks BEacon for the skills you installed, for the Skills tab's Scan.

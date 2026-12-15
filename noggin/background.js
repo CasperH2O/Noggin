@@ -2,10 +2,10 @@
 // Noggin's background part, started by BEam when Jibo boots and after every install or update
 // (package.json jibo.background), inside Be's process with no screen: the settings page on
 // http://<jibo>:8131, the memory recap after each conversation (lib/recap.js), and the budget
-// check for Jibo's heads-up (lib/budget.js, D74), and "Hey Jibo" opening Noggin when that setting
-// is on (lib/hey-jibo.js, D132).
+// check for Jibo's heads-up (lib/budget.js, D74), "Hey Jibo" opening Noggin when that setting
+// is on (lib/hey-jibo.js, D132), and seeing someone opening it when that one is (lib/face-open.js, D248).
 // stop() runs before an update or removal: it frees the port and stops the recap, the check and the
-// hotword watch.
+// hotword and face watches.
 'use strict';
 const path = require('path');
 const createLog = require('./lib/log');
@@ -15,7 +15,7 @@ const HOST = '0.0.0.0';
 const RETRY_MS = 2000;
 const RETRIES = 5;
 
-let server = null, retryTimer = null, stopped = false, recapLoop = null, budgetWatch = null, heyJiboWatch = null;
+let server = null, retryTimer = null, stopped = false, recapLoop = null, budgetWatch = null, heyJiboWatch = null, faceWatch = null;
 
 // Jibo's own logger reaches /var/log/messages; BEam's api.log only reaches the console.
 function logger(api) {
@@ -43,6 +43,7 @@ function start(api) {
     adoptOldData(log);
     startRecap(log);
     startHeyJibo(log, api);
+    startFaceOpen(log, api);
     let http;
     try { http = require('http'); } catch (_) { http = null; }
     if (!http || typeof http.createServer !== 'function') {
@@ -110,6 +111,27 @@ function startHeyJibo(log, api) {
     }
 }
 
+// Reads the settings every few seconds while running; off, it only does that.
+function startFaceOpen(log, api) {
+    let jibo;
+    try { jibo = require('jibo'); } catch (_) { log.warn('face open off: no Jibo SDK in this runtime'); return; }
+    try {
+        const settings = require('./lib/settings');
+        faceWatch = require('./lib/face-open').watch(jibo, api, {
+            // Without a key every face would open the setup screen.
+            read: () => {
+                const loaded = settings.load(settings.dataDir()), config = loaded.config;
+                const on = config.faceOpen === true && !!loaded.secrets.apiKey;
+                return {mode: on ? (config.faceOpenWho === 'anyone' ? 'anyone' : 'family') : 'off', cooldownMs: config.faceCooldownMinutes * 60000};
+            },
+            log: log
+        });
+    } catch (error) {
+        log.error('face open off: ' + error.message);
+        faceWatch = null;
+    }
+}
+
 function startRecap(log) {
     try {
         const settings = require('./lib/settings');
@@ -146,6 +168,7 @@ function stop() {
     if (recapLoop) { recapLoop.stop(); recapLoop = null; }
     if (budgetWatch) { budgetWatch.stop(); budgetWatch = null; }
     if (heyJiboWatch) { heyJiboWatch.stop(); heyJiboWatch = null; }
+    if (faceWatch) { faceWatch.stop(); faceWatch = null; }
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
     const current = server;
     server = null;

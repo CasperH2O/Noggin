@@ -108,6 +108,28 @@ On the robot: BEacon, Store, Upload ZIP, and choose `Noggin.zip` from a release.
   cleared again after that "Hey Jibo", so with the setting off Jibo looks as he always does. Words
   said right after "Hey Jibo" are not heard. The simulator cancels turns differently, so check this
   on the robot.
+- **Open on a face** (`noggin/lib/face-open.js`, settings `faceOpen`, `faceOpenWho`,
+  `faceCooldownMinutes`; off by default). The background script reads the settings every 5 s and,
+  while it is on, `jibo.lps.identity.getVisiblePersons()` every 500 ms through `lib/presence.js`
+  (also at once on `idAcquired`). Jibo has no gaze signal; his face detector only finds faces turned
+  towards him, so a face that stays in view counts as looking. Family: a recognised face in view for
+  1 s opens Noggin, after waiting up to 1 s for its name. Anyone: also an unknown face in view for
+  3 s within 1.5 m (from the entity's `position`). Only while `api.isIdle()`, not private, idle's
+  circadian state (`jibo.action.getState().circadianState`) is `ALERT` or `RELAXED`, not within 30 s
+  of `hjHeard` or `globalTurnStarted`, and not within the cooldown after Noggin closed. Anyone in
+  view while Jibo is busy counts as seen: they open nothing until they have been out of view for
+  30 s (unknown faces as one group, since their entity can change). Opening before Jibo's own
+  arrival greeting makes Be refuse that greeting, since a background open outranks a proactive
+  launch. `api.open({reason: 'face', seenAt, id, person, distance, seenMs})`; the skill reads it with
+  `faceOpen.fromResult()`. The ring turns orange before the open and is watched afterwards, as for
+  "Hey Jibo", so it goes off if Noggin closes before its conversation starts. The system log names no one.
+- **{name} in the greeting** (`noggin/lib/lines.js` `pickLine`, `controller.greetName()`). A face
+  open names its person (nobody for a face Jibo does not know). Any other open with `{name}` in a
+  greeting line of its language names the one family member in view, from a name cache
+  shared with the background script on `global` (`nogginNames`) or a lookup given up after 600 ms,
+  taken while the eye comes up. Without a name, a line without `{name}` is picked, or the line is
+  said without it. The greeting stays on Jibo, except that with `presence` on a face open gives the
+  model one note saying who looked and what Jibo said.
 - **Open by voice** (`phrases` in `manifest.json`). BEam matches the whole sentence heard after
   "Hey Jibo" against each installed skill's phrases on the robot (`beacon/lib/launch-phrases.js`),
   ignoring case, punctuation, a leading "Jibo" and "please" / "can you". Noggin lists "noggin",
@@ -129,7 +151,7 @@ list is left out without a message, and the conversation goes on without it.
 
 | Permission | Why |
 |---|---|
-| `background` | `noggin/background.js`: the settings page, the memory recap, the budget check and "Hey Jibo" opening Noggin |
+| `background` | `noggin/background.js`: the settings page, the memory recap, the budget check, and "Hey Jibo" or a face opening Noggin |
 | `microphone` | `jibo.jetstream.setHotwordMode` while Noggin has the microphone; the page's `getUserMedia({audio})` in the simulator. Works only while Noggin's own screen is open |
 | `run-programs` | the `arecord` child process that captures the microphone on the robot (`noggin/lib/mic.js`): an ALSA failure in its own process cannot take Be, and with it Jibo's face and body, down. The page's capture (`micSource` `webaudio`, microphone only) is the simulator's path |
 | `jibo-apis` | the settings page asks BEacon on `127.0.0.1` for the installed skills (`noggin/lib/server.js`) |
@@ -211,7 +233,7 @@ The tests and tools run on a current Node.
 | `README.md` | the store text, shipped in the ZIP (no tables or code blocks) |
 | `DEVELOPMENT.md` | this file (not shipped) |
 | `noggin/index.js` | the skill: opening it starts a conversation; coming back after another skill |
-| `noggin/background.js` | starts and stops the settings page, the memory recap, the budget check and the "Hey Jibo" watch with BEam |
+| `noggin/background.js` | starts and stops the settings page, the memory recap, the budget check and the "Hey Jibo" and face watches with BEam |
 | **Conversation** | |
 | `noggin/lib/controller.js` | one conversation: start, the realtime events, a turn's flow, failures and close |
 | `noggin/lib/conversation-lines.js` | what Jibo says: lines, their expressions and emoji, the speak itself |
@@ -249,6 +271,7 @@ The tests and tools run on a current Node.
 | `noggin/lib/ring.js` | the ring colours, shared by the conversation and the "Hey Jibo" hold |
 | `noggin/lib/embodied-listen.js` | Jibo's own listening look (Embodied Listen): its state and clearing `disableOnce` |
 | `noggin/lib/hey-jibo.js` | "Hey Jibo" opens Noggin: the hotword watch and cancelling that hotword's cloud turn |
+| `noggin/lib/face-open.js` | seeing someone opens Noggin: the face watch in the background script |
 | **When something is wrong** | |
 | `noggin/lib/trouble.js` | what went wrong when Noggin cannot talk, and how Jibo says it |
 | `noggin/lib/setup-screen.js` | the QR code screen to the settings page |

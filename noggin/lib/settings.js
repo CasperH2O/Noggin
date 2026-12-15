@@ -85,12 +85,20 @@ const SCHEMA = [
     // Opening on the hotword (lib/hey-jibo.js, D132).
     {key: 'heyJibo', type: 'bool', default: false, tab: 'behaviour', group: 'Conversation', label: 'Open on "Hey Jibo"',
         help: 'When Jibo is idle, "Hey Jibo" opens Noggin instead of Jibo\'s own listening, so everything you ask goes through Noggin. Words said right after "Hey Jibo" are not heard: wait until his ring turns blue. Needs the API key.'},
+    // Opening on a face (lib/face-open.js, D248, D250); faceOpen is also in BEacon's popup (D230).
+    {key: 'faceOpen', type: 'bool', default: false, tab: 'behaviour', group: 'Conversation', label: 'Open when Jibo sees you',
+        help: 'When Jibo is idle and awake, someone looking at him opens Noggin, and he greets them. Once per visit: not again until they have been out of sight for half a minute, and not within the wait below. Every opening starts a paid OpenAI conversation. Needs the API key.'},
+    {key: 'faceOpenWho', type: 'enum', default: 'family', tab: 'behaviour', group: 'Conversation', label: 'Who opens it',
+        help: 'Family: only people Jibo recognises by face (taught in the Jibo app); visitors and people passing by do not. Anyone: also a face he does not know, after it stays close in front of him for 3 seconds.',
+        options: [{value: 'family', label: 'Family only'}, {value: 'anyone', label: 'Anyone'}]},
+    {key: 'faceCooldownMinutes', type: 'number', min: 1, max: 240, unit: 'min', default: 10, tab: 'behaviour', group: 'Conversation', label: 'Wait after a conversation',
+        help: 'After a Noggin conversation ends, seeing someone does not open Noggin again for this long.'},
     // Dutch and French are spoken by their voice skills (lib/voice.js, D169, D220).
     {key: 'language', type: 'enum', default: 'en', tab: 'behaviour', group: 'Conversation', label: 'Language',
         help: 'The language Jibo speaks in a conversation. Dutch needs the Dutch Voice skill from the store, French the French Voice skill. In Dutch or French, Jibo answers a person who speaks English in English.',
         options: [{value: 'en', label: 'English'}, {value: 'nl', label: 'Dutch (Nederlands)'}, {value: 'fr', label: 'French (Français)'}]},
     {key: 'greeting', type: 'lines', max: LINES_MAX, lineMax: 200, default: lines.firstLines('greeting'), upgrade: oneLine, tab: 'behaviour', group: 'Conversation', label: 'Greeting',
-        help: 'Said as soon as Noggin opens: one of these at random, not the same one twice in a row. Each language keeps its own. None: no greeting.',
+        help: 'Said as soon as Noggin opens: one of these at random, not the same one twice in a row. Each language keeps its own. {name} is the name of the one person Jibo recognises in front of him; with nobody or several, a line without {name} is picked, or it is said without the name. None: no greeting.',
         none: 'No greeting in this language.'},
     {key: 'greetingExpression', type: 'enum', default: 'smile', tab: 'behaviour', group: 'Conversation', label: 'Greeting expression',
         help: 'Smile is quick and eye only.', options: greetingExpressions},
