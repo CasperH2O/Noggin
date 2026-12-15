@@ -87,9 +87,9 @@ const SCHEMA = [
         help: 'When Jibo is idle, "Hey Jibo" opens Noggin instead of Jibo\'s own listening, so everything you ask goes through Noggin. Words said right after "Hey Jibo" are not heard: wait until his ring turns blue. Needs the API key.'},
     // Opening on a face (lib/face-open.js, D248, D250); faceOpen is also in BEacon's popup (D230).
     {key: 'faceOpen', type: 'bool', default: false, tab: 'behaviour', group: 'Conversation', label: 'Open when Jibo sees you',
-        help: 'When Jibo is idle and awake, someone looking at him opens Noggin, and he greets them. His own greetings and the other things he starts by himself through his cloud then stay away. Once per visit: not again until they have been out of sight for half a minute, and not within the wait below. Every opening starts a paid OpenAI conversation. Needs the API key.'},
+        help: 'When Jibo is idle and awake, someone looking at him opens Noggin, and he greets them. His own greetings and the other things he starts by himself through his cloud then stay away. After a conversation he does not start another one while they stay with him: only when they have been away for at least half a minute and the wait below is over.'},
     {key: 'faceOpenWho', type: 'enum', default: 'family', tab: 'behaviour', group: 'Conversation', label: 'Who opens it',
-        help: 'Family: only people Jibo recognises by face (taught in the Jibo app); visitors and people passing by do not. Anyone: also a face he does not know, after it stays close in front of him for 2 seconds.',
+        help: 'Family: only people Jibo recognises by face (taught in the Jibo app); visitors and people passing by do not. Anyone: also a face he does not know.',
         options: [{value: 'family', label: 'Family only'}, {value: 'anyone', label: 'Anyone'}]},
     {key: 'faceCooldownMinutes', type: 'number', min: 1, max: 240, unit: 'min', default: 10, tab: 'behaviour', group: 'Conversation', label: 'Wait after a conversation',
         help: 'After a Noggin conversation ends, seeing someone does not open Noggin again for this long.'},

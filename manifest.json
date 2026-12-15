@@ -10,7 +10,7 @@
     { "id": "heyJibo", "type": "boolean", "label": "Open on \"Hey Jibo\"", "default": false,
       "description": "\"Hey Jibo\" opens Noggin instead of Jibo's own listening. Words said right after are not heard: wait for the blue ring." },
     { "id": "faceOpen", "type": "boolean", "label": "Open when Jibo sees you", "default": false,
-      "description": "Looking at Jibo while he is idle and awake opens Noggin. Family only unless Noggin's page says Anyone. His own greetings and surprises then stay away. Each opening is a paid conversation." },
+      "description": "Looking at Jibo while he is idle and awake opens Noggin. Family only unless Noggin's page says Anyone. His own greetings and surprises then stay away." },
     { "id": "presence", "type": "boolean", "label": "Tell Noggin who Jibo sees", "default": true,
       "description": "When Jibo recognises someone of his family by face, their name goes to OpenAI as a note, so he can greet them. Off: no names leave Jibo." },
     { "id": "memory", "type": "boolean", "label": "Memory", "default": true,
