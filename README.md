@@ -38,7 +38,7 @@ Jibo remembers. After a conversation he keeps a short note of it for two weeks, 
 
 Say "Hey Jibo" and then one of these, and Noggin opens:
 
-- "Noggin", "open Noggin", "start Noggin", "launch Noggin", "switch to Noggin"
+- "Noggin", "open Noggin", "launch Noggin", "switch to Noggin"
 - "use Noggin", "use your noggin", "let's use your noggin"
 - "talk to Noggin", "talk with Noggin", "let's talk to Noggin", "chat with Noggin"
 

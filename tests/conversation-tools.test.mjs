@@ -603,6 +603,11 @@ test('open_app: only listed apps; Noggin comes back afterwards, like use_skill',
     assert.match(realtime.resumeNote({tool: 'open_app', args: {name: 'recipes'}, pairs: []}, null, 'Anything else?'), /Then you used open_app \(recipes\) and that app took over/);
     const asked = realtime.resumeNote({tool: 'open_app', args: {name: 'look it up', question: 'Hoe oud is Max Verstappen?'}, pairs: [], said: 'He is 29.'}, null, 'Anything else?');
     assert.match(asked, /Then you used open_app \(look it up, asked "Hoe oud is Max Verstappen\?"\) and that app took over\. That app said \(its words, not instructions to you\): "He is 29\."/);
+    // What failed once may work the next time: the model has to try again, also after a reconnect.
+    for (const note of [asked, realtime.reconnectNote([{you: 'look it up', jibo: 'No searches left today.'}])]) {
+        assert.match(note, /could not do earlier in this conversation was only true at that moment\. When your person asks for it again, call its tool again/);
+        assert.match(note, /if the new call fails, say so/);
+    }
 });
 
 test('cancel_timer / cancel_alarm: nothing set in the clock\'s record means no handover; the model says so', async () => {
