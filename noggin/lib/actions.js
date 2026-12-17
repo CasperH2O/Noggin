@@ -86,6 +86,14 @@ function pictureSubject(text) {
     if (s.length > PICTURE_MAX) s = s.slice(0, PICTURE_MAX + 1).replace(/ [^ ]*$/, '').trim();
     return /[a-z0-9\u00c0-\u024f]/.test(s) ? s : '';
 }
+const QUESTION_MAX = 300;
+// open_app's question on one line, without control characters, at most QUESTION_MAX characters cut at a word.
+function appQuestion(text) {
+    const s = (typeof text === 'string' ? text : '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (s.length <= QUESTION_MAX) return s;
+    const cut = s.slice(0, QUESTION_MAX + 1).replace(/ [^ ]*$/, '');
+    return cut.length <= QUESTION_MAX ? cut : s.slice(0, QUESTION_MAX);
+}
 // Who speaks when a tool runs: whoever performs the action, once (D118).
 //   talk:   Noggin does it; the model says the result once, after.
 //   skill:  another Jibo skill takes over and speaks; Noggin comes back with comebackLine.
@@ -211,11 +219,21 @@ function offered(config) {
     return TOOLS.filter(t => t.cloud ? cloud.indexOf(t.name) >= 0 : t.memory ? memory : local.indexOf(switchOf(t.name)) >= 0);
 }
 const isOffered = (config, name) => offered(config).some(t => t.name === name);
+// open_app's arguments: the app's name and, once there are extra apps, the question to pass on (D265).
+function appParameters(config) {
+    const out = enumOf(Object.keys(apps.all(config)));
+    if (Object.keys(apps.extras(config)).length) {
+        out.properties.question = {type: 'string', description: 'Only for an app that answers questions or looks things up: what the person asked, ' +
+            'in their own words and language, so they need not say it again. Use only words from this conversation: replace "he" or "there" with whom or what was just talked about, ' +
+            'and add nothing from your memory notes (write "Sam\'s school" as "school", not which school), because the app may send it to the internet. ' +
+            'Leave the question out when they only asked to open the app.'};
+    }
+    return out;
+}
 // The function tools for session.update: each description ends with its voice rule.
 function tools(config) {
-    const names = Object.keys(apps.all(config));
     return offered(config).map(t => ({type: 'function', name: t.name, description: t.description + (t.apps ? apps.notes(config) : '') + ' ' + VOICES[t.voice].tool,
-        parameters: t.apps ? enumOf(names) : t.parameters}));
+        parameters: t.apps ? appParameters(config) : t.parameters}));
 }
 const join = items => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0];
 // The tool part of the instructions, built from the same table: what Jibo can do, then who
@@ -389,7 +407,8 @@ function plan(name, argsText, config) {
         if (!list[k]) return {kind: 'error', error: 'that app is not on Jibo\'s list (' + Object.keys(list).join(', ') + ')'};
         // An extra app from the `openApps` setting is checked first; a built-in one is always there.
         const builtin = apps.APPS[k] && apps.APPS[k].pkg === list[k];
-        return handover(name, list[k], apps.openOptions(list[k]), {name: k}, !builtin);
+        const question = builtin ? '' : appQuestion(args.question);
+        return handover(name, list[k], apps.openOptions(list[k], question), question ? {name: k, question: question} : {name: k}, !builtin);
     }
     return {kind: 'error', error: 'unknown tool ' + String(name).slice(0, 40)};
 }

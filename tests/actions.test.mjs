@@ -608,6 +608,29 @@ test('open_app: what each extra app does goes into its description; an old packa
     assert.ok(long.length < 8 * (jiboApps.NOTE_MAX + 12) + 300, long.length);
 });
 
+test('open_app: the question the person asked goes along to an extra app, so it need not be said again', () => {
+    const config = {openApps: {'Look It Up': {pkg: '@be/look-it-up', about: 'Looks things up on the internet'}}};
+    const parameters = c => actions.tools(c).find(t => t.name === 'open_app').parameters;
+    assert.equal(parameters(config).properties.question.type, 'string');
+    assert.deepEqual(parameters(config).required, ['name'], 'opening without a question stays possible');
+    assert.equal(parameters({}).properties.question, undefined, 'the built-in apps take none');
+    const plan = args => actions.plan('open_app', JSON.stringify(args), config);
+    const asked = plan({name: 'look it up', question: ' Wie is de\nkoning van Nederland? '});
+    assert.deepEqual(asked.options, {nlu: {intent: 'menu', entities: {domain: '@be/look-it-up', question: 'Wie is de koning van Nederland?'}}, match: {skipSurprises: true}});
+    assert.deepEqual(asked.args, {name: 'look it up', question: 'Wie is de koning van Nederland?'});
+    for (const question of [undefined, null, '', ' \n', 7, {}]) {
+        const none = plan({name: 'look it up', question});
+        assert.deepEqual(none.options.nlu.entities, {domain: '@be/look-it-up'}, JSON.stringify(question));
+        assert.deepEqual(none.args, {name: 'look it up'});
+    }
+    const gallery = plan({name: 'gallery', question: 'who?'});
+    assert.deepEqual(gallery.options, jiboApps.APPS.gallery.options);
+    assert.deepEqual(gallery.args, {name: 'gallery'});
+    // At most 300 characters, cut at a word when there is one.
+    assert.equal(plan({name: 'look it up', question: 'word '.repeat(100)}).args.question.length, 299);
+    assert.equal(plan({name: 'look it up', question: 'x'.repeat(900)}).args.question.length, 300);
+});
+
 test('lines without spaces are cut to NOTE_MAX too, so Noggin never writes a line Save refuses', () => {
     const describe = require(path.join(source, 'noggin/lib/describe.js'));
     const settings = require(path.join(source, 'noggin/lib/settings.js'));

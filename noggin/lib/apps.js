@@ -101,9 +101,14 @@ function notes(config) {
 // A table entry's launch options, as a copy the caller may change.
 function optionsOf(entry) { return JSON.parse(JSON.stringify(entry.options)); }
 // The launch options for an app: a built-in app's own, or the generic launch (BEam's Agent Mode).
-function openOptions(pkg) {
+// `question`: what the person already asked, for an extra app, where a launch phrase's {question}
+// would be (D265). An app that does not look for it just asks.
+function openOptions(pkg, question) {
     const builtin = Object.keys(APPS).filter(name => APPS[name].pkg === pkg)[0];
-    return builtin ? optionsOf(APPS[builtin]) : {nlu: {intent: 'menu', entities: {domain: pkg}}, match: {skipSurprises: true}};
+    if (builtin) return optionsOf(APPS[builtin]);
+    const entities = {domain: pkg};
+    if (question) entities.question = question;
+    return {nlu: {intent: 'menu', entities: entities}, match: {skipSurprises: true}};
 }
 
 // A label cut to the `openApps` name rule (D34): accents dropped, anything else a space, starting
