@@ -838,6 +838,47 @@ test('a reply that says Jibo goes to sleep or looks away without calling the too
     g.talk.close();
 });
 
+test('a reply that hands over to another skill: Jibo says its first line, the rest is left out (D270)', async () => {
+    const acts = fakeActions();
+    const h = harness({actions: acts, config: {openApps: {'look it up': {pkg: '@be/look-it-up', about: 'Looks things up'}}}});
+    const ended = h.talk.open(); await untilListening(h);
+    const before = h.said.length;
+    await youSay(h, 'look up who the king is');
+    callReply(h, 'r1', 'Let me check what is known. I will open an app to look it up. ', [['open_app', {name: 'look it up', question: 'Who is the king?'}]]);
+    await until(() => acts.redirects.length === 1);
+    const said = h.said.slice(before).join(' ');
+    assert.match(said, /Let me check what is known/);
+    assert.doesNotMatch(said, /open an app/);
+    assert.ok(h.logs.some(e => e.kind === 'lines_dropped' && e.why === 'handover' && e.turn === 1));
+    h.talk.close('closed');
+    assert.equal(await ended, 'handover');
+});
+test('a reply whose handover cannot happen, or that ends the conversation, is said in full (D270)', async () => {
+    for (const [words, call, check] of [
+        ['Good idea. Let me open that for you. ', ['open_app', {name: 'not an app'}], 'open that for you'],
+        ['Enjoy the music. See you later! ', ['play_music', {}], 'See you later']]) {
+        const acts = fakeActions();
+        const h = harness({actions: acts});
+        h.talk.open(); await untilListening(h);
+        const before = h.said.length;
+        await youSay(h, 'do it');
+        callReply(h, 'r1', words, [call]);
+        await until(() => h.said.slice(before).join(' ').includes(check));
+        assert.ok(!h.logs.some(e => e.kind === 'lines_dropped'), call[0]);
+        h.talk.close('closed');
+    }
+});
+test('a reply with a tool Noggin runs itself is said in full', async () => {
+    const acts = fakeActions();
+    const h = harness({actions: acts});
+    h.talk.open(); await untilListening(h);
+    const before = h.said.length;
+    await youSay(h, 'what do you like');
+    callReply(h, 'r1', 'Good question. Let me think about that. ', [['about_jibo', {}]]);
+    await until(() => h.said.slice(before).join(' ').includes('think about that'));
+    assert.ok(!h.logs.some(e => e.kind === 'lines_dropped'));
+    h.talk.close('closed');
+});
 test('open_app: an extra app that is not installed fails at once, without waiting for the timeout', async () => {
     const acts = fakeActions({installed: pkg => pkg !== '@be/stargazer'});
     const h = await listening({actions: acts, config: {openApps: {stargazer: '@be/stargazer'}, actionTimeoutMs: 60000}});

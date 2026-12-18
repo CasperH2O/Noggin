@@ -94,6 +94,23 @@ test('removal (destroy) ends a comeback still waiting: the speech wrapper is und
     assert.ok(writes.some(entry => entry.kind === 'comeback' && entry.ok === false && entry.reason === 'cancelled'));
 });
 
+test('Look It Up opened with a question brings Noggin back after a shorter quiet; other handovers keep the usual one (D271)', async () => {
+    const comeback = Module.createRequire(import.meta.url)(path.join(source, 'noggin/lib/comeback.js'));
+    const original = comeback.watch, seen = [];
+    comeback.watch = (j, be, back, options) => { seen.push(options.quietMs); return {cancel() {}}; };
+    try {
+        const s = skill(), log = {write() {}};
+        s.watchHandover({comeback: true, pairs: [], tool: 'open_app', target: '@be/look-it-up', args: {name: 'look it up', question: 'Who is the king?'}}, {comebackMinutes: 5}, log);
+        // Magic Eight Ball gets the question but asks again and listens: the usual quiet.
+        s.watchHandover({comeback: true, pairs: [], tool: 'open_app', target: '@be/magic-eight-ball', args: {name: 'magic eight ball', question: 'Will it rain?'}}, {comebackMinutes: 5}, log);
+        s.watchHandover({comeback: true, pairs: [], tool: 'open_app', target: '@be/look-it-up', args: {name: 'look it up'}}, {comebackMinutes: 5}, log);
+        s.watchHandover({comeback: true, pairs: [], tool: 'set_timer', target: '@be/clock', args: {}}, {comebackMinutes: 5}, log);
+    } finally { comeback.watch = original; }
+    const Q = comeback.QUIET_MS;
+    assert.deepEqual(seen, [comeback.ANSWERED_QUIET_MS, Q, Q, Q]);
+    assert.ok(comeback.ANSWERED_QUIET_MS < 1500);
+});
+
 test('closed while a voice launch is still ending the old conversation: no new conversation starts (D166)', async () => {
     const events = [];
     const s = skill();

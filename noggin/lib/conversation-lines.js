@@ -5,6 +5,7 @@
 // Node 6 / Chrome 53: ES2015 only.
 'use strict';
 const catalog = require('./catalog'), ttsText = require('./tts-text'), delay = require('./timing').delay;
+const actions = require('./actions');
 const voice = require('./voice'), lines = require('./lines'), realtime = require('./realtime-session');
 
 // A notice's or trouble line's emoji stays on the eye about as long as Jibo says its line.
@@ -177,12 +178,26 @@ const methods = {
             else if (turn.done) { this.enqueue(turn, turn.text.slice(turn.start)); turn.sent = turn.text.length; }
         }
         if (turn.lines && turn.done && turn.sent < turn.text.length) {
-            this.enqueue(turn, turn.text.slice(turn.sent)); turn.sent = turn.text.length;
+            // Another skill takes over and speaks: Jibo says the first line, and the rest of what comes
+            // before the handover is left out (D118, D270).
+            if (this.handsOver(turn)) {
+                this.log.write({kind: 'lines_dropped', turn: turn.n, chars: turn.text.length - turn.sent, why: 'handover'});
+                turn.text = turn.text.slice(0, turn.sent);
+            } else { this.enqueue(turn, turn.text.slice(turn.sent)); turn.sent = turn.text.length; }
         }
         if (turn.done && turn.sent >= turn.text.length && !turn.ending) {
             turn.ending = true; clearTimeout(turn.waitTimer);
             this.speechChain = this.speechChain.then(() => this.endTurn(turn));
         }
+    },
+    // Does this turn hand over to another skill or the cloud, which then speaks (D118)? A call that
+    // fails its plan (an unknown app, a switch that is off) or runs in Noggin keeps all the words.
+    handsOver(turn) {
+        return !!(this.acts && turn.calls && turn.calls.some(call => {
+            if (actions.voiceOf(call.name) !== 'skill') return false;
+            const kind = actions.plan(call.name, call.args, this.config).kind;
+            return kind === 'handover' || kind === 'cloud';
+        }));
     },
     // Each piece of the text becomes a line: its label is asked at once, and it waits its turn in
     // the speech queue.

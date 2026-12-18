@@ -212,7 +212,8 @@ class Noggin extends BeSkill {
             log.write({kind: 'comeback', ok: true, said: said.slice(0, 300), ms: Date.now() - started});
             resume = {at: Date.now(), pairs: state.pairs, tool: state.tool, args: state.args, said: said};
             if (!comeback.relaunch(jibo, OWN)) { resume = null; log.write({kind: 'comeback', ok: false, reason: 'no_relaunch'}); }
-        }, {own: OWN, timeoutMs: config.comebackMinutes * 60000, leaveMs: LEAVE_MS, onGiveUp: (reason, ms) => {
+        }, {own: OWN, timeoutMs: config.comebackMinutes * 60000, leaveMs: LEAVE_MS,
+            quietMs: comeback.quietFor(state), onGiveUp: (reason, ms) => {
             if (watcher === w) watcher = null;
             cloudTurn.release();
             log.write({kind: 'comeback', ok: false, reason: reason, ms: ms});

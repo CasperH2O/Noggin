@@ -12,6 +12,14 @@
 
 const subscribe = require('./events').subscribe, shared = require('./events').shared, IDLE = require('./apps').IDLE;
 const TIMEOUT_MS = 180000, QUIET_MS = 1500, POLL_MS = 250;
+// Apps that say the answer to the question they were opened with and close, leaving no listen to wait
+// out: after them the quiet is shorter (D271). Others may ignore the question and listen (Magic Eight Ball).
+const ANSWERED_QUIET_MS = 500, ANSWERS_AND_CLOSES = ['@be/look-it-up'];
+// The quiet to wait for after a handover ({target, args}).
+function quietFor(state) {
+    const asked = state && state.args && state.args.question;
+    return asked && ANSWERS_AND_CLOSES.indexOf(state.target) >= 0 ? ANSWERED_QUIET_MS : QUIET_MS;
+}
 // What the other skill said goes back to the model; an app may talk for up to an hour (D40).
 const SAID_MAX = 2000;
 // Until when Noggin may still come back, on Be's `global` for the face watch in background.js
@@ -95,4 +103,4 @@ function relaunch(jibo, skillID) {
     return false;
 }
 
-module.exports = {watch, relaunch, plain, pending};
+module.exports = {watch, relaunch, plain, pending, quietFor, QUIET_MS, ANSWERED_QUIET_MS};
