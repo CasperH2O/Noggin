@@ -767,7 +767,8 @@ function openaiError(error) {
 }
 const QUIET_MS = 6000;   // the longest fail() waits for a line already playing
 Conversation.MIC_START_MS = 8000;   // a microphone that never starts ends the conversation (D16)
-Conversation.FINISH_MS = 2000;      // the longest a goodbye waits for the last expression
+Conversation.FINISH_MS = 2000;      // the longest a goodbye, a handover or a dance's first wait waits for the last expression
+Conversation.DANCE_WAIT_MS = 20000; // the longest a dance waits for speech's own animations to end (D268)
 Conversation.SPEAK_BASE_MS = 10000; // the longest a line may take, plus 120 ms per character (D114)
 Object.assign(Conversation.prototype, micMethods, lineMethods, toolMethods, senseMethods);
 module.exports = Conversation;

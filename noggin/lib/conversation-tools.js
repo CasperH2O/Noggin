@@ -107,16 +107,17 @@ const methods = {
     // Plays one dance once the line before it is over (D240, D242); see startDance.
     dance(heard, turn, language) {
         // A dance speak that starts while the line's animations still end (their return to neutral
-        // included) is ended by them: wait for the line's animation promise and Noggin's clip, then for
-        // speech's own list of playing animations. Events, capped together at FINISH_MS in case they never come.
-        const cap = this.constructor.FINISH_MS;
+        // included) is ended by them: wait for the line's animation promise and Noggin's clip (at most
+        // FINISH_MS), then for speech's own list of playing animations, which also holds the long clip
+        // speech picks itself after a question. Both waits together at most DANCE_WAIT_MS (D268).
+        const totalCap = this.constructor.DANCE_WAIT_MS;
         const waitedFrom = this.now();
         let stillBy, held = [];
-        return this.untilStill(cap).then(by => {
+        return this.untilStill(this.constructor.FINISH_MS).then(by => {
             stillBy = by;
             const listed = playingKeys(this.jibo);   // what the list wait starts with
             held = listed && listed.length ? listedNames(listed) : [];
-            return this.playingFree(cap - (this.now() - waitedFrom));
+            return this.playingFree(totalCap - (this.now() - waitedFrom));
         }).then(keys => {
             if (!this.active) throw Error('conversation closed');
             const timedOut = stillBy === 'timeout' || keys === 'timeout';
