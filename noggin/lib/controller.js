@@ -454,7 +454,7 @@ class Conversation {
         } else if (type === 'response.created') {
             const id = event.response && event.response.id;
             // A reply nobody is waiting for (its turn was skipped): stop it, and forget it once done.
-            if (!turn || turn.skipped) { if (id) { this.rt.send({type: 'response.cancel', response_id: id}); this.droppedReplies[id] = true; } }
+            if (!turn || turn.skipped) { if (id) { this.rt.send({type: 'response.cancel', response_id: id}); this.droppedReplies[id] = {n: turn ? turn.n : null}; } }
             else if (!turn.responseId) turn.responseId = id;
         } else if (realtime.textDelta(event) !== null) {
             if (!turn || turn.skipped || !this.ours(turn, event.response_id) || this.droppedReplies[event.response_id]) return;
@@ -485,7 +485,8 @@ class Conversation {
         const before = carriedText(turn.before);
         turn.own = said; turn.transcript = joinWords(before, said); turn.transcriptAt = this.now(); this.heard = said;
         this.log.write({kind: 'you', turn: turn.n, text: said, before: before ? true : undefined});
-        if (!turn.transcript) return this.skip(turn, 'empty_transcript');
+        // Once a line is queued (only after transcriptWaitMs), an empty transcript never takes the answer back.
+        if (!turn.transcript) return turn.lines ? this.pump() : this.skip(turn, 'empty_transcript');
         // The turn's own words too: carried words in front of a goodbye would hide it.
         if (ttsText.isStop(said) || ttsText.isStop(turn.transcript)) turn.goodbye = true;
         if (this.config.expressions && this.config.reaction && this.classify) this.react(turn);
@@ -497,7 +498,8 @@ class Conversation {
         if (failure && isFatal(failure.code)) return this.fail(Error('OpenAI: ' + failure.code));
         const output = Array.isArray(response.output) ? response.output : [];
         // A reply Jibo never said leaves the model's context (D90).
-        if (response.id && this.droppedReplies[response.id]) { delete this.droppedReplies[response.id]; return this.forget(output); }
+        const dropped = response.id && this.droppedReplies[response.id];
+        if (dropped) { delete this.droppedReplies[response.id]; return this.forgetReply(dropped.n, output); }
         if (!turn || turn.skipped || !this.ours(turn, response.id)) return;
         if (response.status === 'cancelled') {
             // The person went on: before Jibo spoke, drop the turn; once he spoke, say no more
@@ -505,6 +507,8 @@ class Conversation {
             if (this.state === 'thinking' && !turn.followUp) { turn.output = output; return this.carryOn(turn); }
             turn.cut = true; turn.text = turn.text.slice(0, turn.sent);
             this.log.write({kind: 'cut', turn: turn.n, said: turn.sent});
+            // Its words were said and stay; its tool calls never run, so they go (D282).
+            this.forgetReply(turn.n, output.filter(item => item && item.type === 'function_call'));
         }
         turn.done = true; turn.status = response.status; turn.usage = response.usage || null; turn.output = output;
         // Function calls come as their own output items, next to (or instead of) the text.
@@ -519,11 +523,21 @@ class Conversation {
         const turn = this.turn, carried = this.carried || (turn && turn.before) || null;
         return carried && carried.itemId === itemId && (!turn || turn.itemId !== itemId) ? carried : null;
     }
-    // Remove a dropped reply's items from the conversation, so the model never builds on words
-    // Jibo did not say (a half reply, or a tool call with no answer).
-    forget(output) {
-        if (!this.rt) return;
-        output.forEach(item => { if (item && item.id) this.rt.send({type: 'conversation.item.delete', item_id: item.id}); });
+    // A reply Jibo will not say or act on leaves the conversation: now when it is complete, else
+    // once it is done. A tool call left there unanswered reads to the model as still running (D282).
+    dropReply(turn) {
+        if (turn.output) this.forgetReply(turn.n, turn.output);
+        else if (turn.responseId) this.droppedReplies[turn.responseId] = {n: turn.n};
+    }
+    // Removes a dropped reply's items from the conversation, so the model never builds on words
+    // Jibo did not say or on a tool call with no answer, and logs what they held.
+    forgetReply(n, output) {
+        const items = output.filter(item => item && item.id);
+        if (!this.rt || !items.length) return;
+        items.forEach(item => this.rt.send({type: 'conversation.item.delete', item_id: item.id}));
+        const calls = items.filter(item => item.type === 'function_call').map(item => item.name);
+        this.log.write({kind: 'reply_dropped', turn: n, calls: calls.length ? calls : undefined,
+            words: items.some(item => item.type === 'message') || undefined});
     }
     // The words of the turn before a tool follow-up, transcribed only now: logged, and a goodbye in
     // them still ends the conversation; the follow-up is not held for them (D186).
@@ -580,7 +594,7 @@ class Conversation {
     // and forget the rest of it if it ever arrives (D186).
     cutStalled(turn) {
         if (this.rt) this.rt.send({type: 'response.cancel'});
-        if (turn.responseId) this.droppedReplies[turn.responseId] = true;
+        if (turn.responseId) this.droppedReplies[turn.responseId] = {n: turn.n};
         turn.cut = true; turn.text = turn.text.slice(0, turn.sent); turn.done = true; turn.status = 'stalled';
         this.log.write({kind: 'reply_stalled', turn: turn.n, cut: true, said: turn.sent});
         this.pump();
@@ -588,19 +602,18 @@ class Conversation {
     // Nothing understood: drop this turn's reply and listen again.
     skip(turn, reason) {
         this.dropTurn(turn);
-        if (!turn.done && this.rt) this.rt.send({type: 'response.cancel'});
         this.log.write({kind: 'skipped', turn: turn.n, reason: reason});
+        this.dropReply(turn);
+        if (!turn.done && this.rt) this.rt.send({type: 'response.cancel'});
         this.thinking.stop();
         this.listen();
     }
     // The person went on before Jibo said anything: drop the reply and keep listening (D90).
     carryOn(turn) {
         this.dropTurn(turn);
-        // Its reply leaves the conversation: now when it is complete, else once it is done.
-        if (turn.output) this.forget(turn.output);
-        else if (turn.responseId) this.droppedReplies[turn.responseId] = true;
-        if (!turn.done && this.rt) this.rt.send({type: 'response.cancel'});
         this.log.write({kind: 'continued', turn: turn.n});
+        this.dropReply(turn);
+        if (!turn.done && this.rt) this.rt.send({type: 'response.cancel'});
         // Its words go in front of the next turn's (D90), with any it carried itself; words that
         // are still on their way are filled in when they come (carriedFor).
         this.carried = {n: turn.n, itemId: turn.itemId, before: carriedText(turn.before), own: turn.own};

@@ -836,6 +836,64 @@ test('going on: the dropped reply is deleted from the conversation, complete or 
     h.talk.close();
 });
 
+test('empty transcript: the reply leaves the conversation, complete or still coming, and its tools never run (D282)', async () => {
+    const acts = fakeActions();
+    const h = await listening({actions: acts, config: {transcriptWaitMs: 1000}});
+    const deleted = () => h.sent.filter(e => e.type === 'conversation.item.delete').map(e => e.item_id);
+    // The model heard the audio and called a tool before the empty transcript came.
+    heardTurn(h, 'i1');
+    h.emit({type: 'response.created', response: {id: 'r1'}});
+    h.emit({type: 'response.done', response: {id: 'r1', status: 'completed', output: [{id: 'f1', type: 'function_call', name: 'dance', call_id: 'c1', arguments: '{}'}]}});
+    words(h, 'i1', '');
+    await untilListening(h);
+    assert.deepEqual(deleted(), ['f1'], 'the unanswered call is gone, so the model does not think it still runs');
+    assert.ok(!h.sent.some(e => e.type === 'conversation.item.create' && e.item.type === 'function_call_output'), 'the tool did not run');
+    const first = h.logs.find(e => e.kind === 'reply_dropped');
+    assert.equal(first.turn, 1); assert.deepEqual(first.calls, ['dance']); assert.equal(first.words, undefined);
+    // The reply is still coming when the empty transcript comes: forgotten once it is done.
+    heardTurn(h, 'i2');
+    h.emit({type: 'response.created', response: {id: 'r2'}});
+    words(h, 'i2', ' ');
+    await untilListening(h);
+    h.emit({type: 'response.done', response: {id: 'r2', status: 'cancelled', output: [{id: 'm2', type: 'message'}, {id: 'f2', type: 'function_call', name: 'set_volume'}]}});
+    assert.deepEqual(deleted(), ['f1', 'm2', 'f2']);
+    const second = h.logs.filter(e => e.kind === 'reply_dropped')[1];
+    assert.equal(second.turn, 2); assert.deepEqual(second.calls, ['set_volume']); assert.equal(second.words, true);
+    assert.equal(acts.volume, undefined);
+    assert.equal(h.said.length, 1, 'only the greeting');
+    h.talk.close();
+});
+
+test('an empty transcript that comes after Jibo began to answer does not take the answer back, and its tools run (D282)', async () => {
+    const acts = fakeActions();
+    const h = await listening({actions: acts, config: {transcriptWaitMs: 50}, speakMs: 40});
+    heardTurn(h, 'i1');
+    h.emit({type: 'response.created', response: {id: 'r1'}});
+    h.emit({type: 'response.output_text.delta', response_id: 'r1', delta: 'Sure thing. Here it comes.'});
+    await until(() => h.said.includes('Sure thing.'));
+    words(h, 'i1', '');
+    h.emit({type: 'response.done', response: {id: 'r1', status: 'completed', output: [{id: 'm1', type: 'message'}, {id: 'f1', type: 'function_call', name: 'set_volume', call_id: 'c1', arguments: '{"level":4}'}]}});
+    await until(() => acts.volume !== undefined);
+    assert.deepEqual(h.said.slice(1, 3), ['Sure thing.', 'Here it comes.']);
+    assert.deepEqual(acts.volume, {level: 4}, 'the tool ran');
+    assert.ok(!h.logs.some(e => e.kind === 'skipped'));
+    assert.ok(!h.sent.some(e => e.type === 'conversation.item.delete'));
+    h.talk.close();
+});
+
+test('no reply in time: the reply that comes later leaves the conversation and is logged (D282)', async () => {
+    const h = await listening({config: {replyWaitMs: 100}});
+    heardTurn(h, 'i1'); words(h, 'i1', 'Dance for me');
+    h.emit({type: 'response.created', response: {id: 'r1'}});
+    await until(() => h.logs.some(e => e.kind === 'skipped' && e.reason === 'no_reply'));
+    await untilListening(h);
+    h.emit({type: 'response.done', response: {id: 'r1', status: 'completed', output: [{id: 'f1', type: 'function_call', name: 'dance', call_id: 'c1', arguments: '{}'}]}});
+    assert.ok(h.sent.some(e => e.type === 'conversation.item.delete' && e.item_id === 'f1'));
+    assert.deepEqual(h.logs.find(e => e.kind === 'reply_dropped').calls, ['dance']);
+    assert.ok(!h.sent.some(e => e.type === 'conversation.item.create' && e.item.type === 'function_call_output'), 'the tool did not run');
+    h.talk.close();
+});
+
 test('a reply the server cancels after Jibo began speaking: no more of it is said and its tools do not run (D90)', async () => {
     const acts = fakeActions();
     const h = await listening({actions: acts, speakMs: 60});
@@ -848,6 +906,7 @@ test('a reply the server cancels after Jibo began speaking: no more of it is sai
     await untilListening(h);
     assert.deepEqual(h.said.slice(1), ['Sure thing.']);
     assert.equal(acts.volume, undefined, 'the cut tool call did not run');
+    assert.deepEqual(h.sent.filter(e => e.type === 'conversation.item.delete').map(e => e.item_id), ['f1'], 'its unanswered call leaves the conversation (D282)');
     assert.ok(h.logs.some(e => e.kind === 'cut' && e.turn === 1));
     assert.equal(h.logs.find(e => e.kind === 'jibo').text, 'Sure thing.', 'the log and the pairs keep only what was said');
     h.talk.close();
