@@ -178,6 +178,7 @@ function toolDid(tool, args) {
     const named = tool === 'use_skill' || tool === 'play_game' || tool === 'open_app';
     if (named && args.name) return tool + ' (' + args.name + (args.question ? ', asked "' + args.question + '"' : '') + ')';
     if (tool === 'picture' && args.subject) return 'picture (of ' + args.subject + ')';
+    if (tool === 'introduce' && args.name) return 'introduce (' + args.name + (args.part && args.part !== 'all' ? ', ' + args.part : '') + ')';
     return tool;
 }
 // Who took over for a tool: "your clock", "your cloud", "that app" or "that skill".

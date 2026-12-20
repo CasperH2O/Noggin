@@ -50,7 +50,7 @@ test('cancel, query, local tools, unknown tools', () => {
 });
 
 test('open_app: Jibo\'s built-in apps plus the openApps setting\'s extras; the clock opens on its menu; never Noggin itself', () => {
-    const builtin = {clock: '@be/clock', settings: '@be/settings', menu: '@be/main-menu', gallery: '@be/gallery', yoga: '@be/exercise', 'meet someone new': '@be/introductions'};
+    const builtin = {clock: '@be/clock', settings: '@be/settings', menu: '@be/main-menu', gallery: '@be/gallery', yoga: '@be/exercise'};
     assert.deepEqual(jiboApps.all({openApps: null}), builtin);
     assert.deepEqual(jiboApps.all({}), builtin, 'the default openApps is {}');
     const config = {openApps: {Clock: '@be/clock', 'My Stars': '@be/stargazer', talk: '@be/noggin', evil: '../../x', list: ['a']}};
@@ -68,9 +68,8 @@ test('open_app: Jibo\'s built-in apps plus the openApps setting\'s extras; the c
 
 test('built-in apps and skills: each launch carries what that skill\'s own code reads', () => {
     const nlu = (tool, name) => actions.plan(tool, JSON.stringify({name}), {});
-    // @be/exercise reads intent/entities at the top level; @be/introductions needs nlu.entities.
+    // @be/exercise reads intent/entities at the top level.
     assert.deepEqual(nlu('open_app', 'yoga').options, {nlu: {intent: 'exerciseDoYoga', entities: {domain: 'exercise'}}, match: {skipSurprises: true}, intent: 'exerciseDoYoga', entities: {}});
-    assert.deepEqual(nlu('open_app', 'meet someone new').options.nlu, {intent: 'enrollment', entities: {domain: 'introductions'}});
     assert.deepEqual(nlu('open_app', 'settings').options.nlu, {intent: 'menu', entities: {domain: 'settings'}});
     assert.equal(nlu('open_app', 'menu').target, '@be/main-menu');
     const skills = {'take a photo': ['@be/create', 'createOnePhoto'], 'photo booth': ['@be/create', 'createSomePhotos'],
@@ -133,6 +132,65 @@ test('go_to_sleep and look_away: the hand-off Jibo\'s own commands make to @be/i
         assert.deepEqual(actions.tools({}).find(t => t.name === name).parameters, {type: 'object', properties: {}, additionalProperties: false});
     }
     assert.match(actions.rules({}), /open your apps, go to sleep, and look away\./);
+});
+
+// ---- introduce: Jibo's Introductions for someone in the Loop ----
+// Loop nodes as jibo.kb.loop.loadLoop() gives them: the robot's own row, BEacon's named robot row and people.
+const LOOP = [
+    {_id: 'jibo-1', isJibo: true, data: {}},
+    {_id: 'robot-2', data: {firstName: 'Jibo', type: 'robot'}},
+    {_id: 'p-sam', data: {firstName: 'Sam', lastName: 'Jones'}},
+    {_id: 'p-zoe', data: {firstName: 'Zoë'}},
+    {id: 'p-max', _id: 'p-max', data: {firstName: 'Maximilian', nickName: 'Max'}},
+    {_id: 'p-sam2', data: {firstName: 'Sam Lee'}}
+];
+
+test('introduce: its own tool under the Open apps switch; a local step first, then Introductions', () => {
+    const tool = actions.tools({}).find(t => t.name === 'introduce');
+    assert.ok(tool, 'offered by default');
+    assert.match(tool.description, /his Loop/); assert.match(tool.description, /add someone to the Loop: the result says/);
+    assert.deepEqual(Object.keys(tool.parameters.properties), ['name', 'part']);
+    assert.deepEqual(tool.parameters.properties.part.enum, ['all', 'face', 'voice', 'name']);
+    assert.equal(actions.voiceOf('introduce'), 'skill');
+    assert.deepEqual(actions.LOCAL.open_app.tools, ['open_app', 'introduce']);
+    const noApps = {localSkills: Object.keys(actions.LOCAL).filter(n => n !== 'open_app')};
+    assert.ok(!actions.isOffered(noApps, 'introduce'));
+    assert.match(actions.plan('introduce', '{"name":"Sam"}', noApps).error, /not switched on/);
+    assert.deepEqual(actions.plan('introduce', '{"name":" Sam\\n","part":"face"}', {}), {kind: 'local', run: 'learn', args: {name: 'Sam', part: 'face'}});
+    assert.deepEqual(actions.plan('introduce', '{"part":"ears"}', {}), {kind: 'local', run: 'learn', args: {name: undefined, part: undefined}});
+    assert.ok(!Object.keys(jiboApps.all({})).includes('meet someone new'), 'no longer an app of open_app');
+});
+
+test('introduce: the launch is what Jibo\'s own "meet" phrases send, and it comes back', () => {
+    const sam = actions.learnPerson('p-sam', 'voice', {name: 'Sam'});
+    assert.deepEqual(sam, {kind: 'handover', target: '@be/introductions', comeback: true, args: {name: 'Sam'},
+        options: {nlu: {intent: 'enrollment', entities: {domain: 'introductions', enrollmentType: 'voice', loopMemberReferent: 'p-sam'}}, match: {skipSurprises: true}}});
+    // No one named: @be/introductions asks, and its entities must still be there.
+    assert.deepEqual(actions.learnPerson(null, undefined, {}).options.nlu, {intent: 'enrollment', entities: {domain: 'introductions', enrollmentType: 'unknown'}});
+});
+
+test('pickLooper: first name or nickname, case and accents ignored; never Jibo; several and none say who is there', () => {
+    assert.deepEqual(jiboApps.pickLooper(LOOP, 'sam'), {id: 'p-sam', name: 'Sam'});
+    assert.deepEqual(jiboApps.pickLooper(LOOP, "Sam's"), {id: 'p-sam', name: 'Sam'});
+    assert.deepEqual(jiboApps.pickLooper(LOOP, 'zoe'), {id: 'p-zoe', name: 'Zoë'});
+    assert.deepEqual(jiboApps.pickLooper(LOOP, 'MAX'), {id: 'p-max', name: 'Max'});
+    assert.deepEqual(jiboApps.pickLooper(LOOP, 'maximilian'), {id: 'p-max', name: 'Max'});
+    assert.deepEqual(jiboApps.pickLooper(LOOP, 'Sam Lee'), {id: 'p-sam2', name: 'Sam Lee'}, 'the whole name first');
+    assert.deepEqual(jiboApps.pickLooper(LOOP.filter(p => p._id !== 'p-sam'), 'Sam Jones'), {id: 'p-sam2', name: 'Sam Lee'}, 'then the first word');
+    assert.deepEqual(jiboApps.pickLooper(LOOP, 'Sam Jones').several, ['Sam', 'Sam Lee']);
+    assert.deepEqual(jiboApps.pickLooper(LOOP, 'Jibo'), {none: ['Sam', 'Zoë', 'Max', 'Sam Lee']}, 'the robot rows are never picked or listed');
+    assert.deepEqual(jiboApps.pickLooper(LOOP, ''), {none: ['Sam', 'Zoë', 'Max', 'Sam Lee']});
+    assert.deepEqual(jiboApps.pickLooper(null, 'Sam'), {none: []});
+    assert.deepEqual(jiboApps.pickLooper([{data: {firstName: 'Sam'}}], 'Sam'), {none: []}, 'a row without an id is left out');
+});
+
+test('readLoop: the Loop\'s nodes, or null when the knowledge base cannot be read in time; nothing is written', async () => {
+    assert.deepEqual(await actions.readLoop({kb: {onInit: () => Promise.resolve(), loop: {loadLoop: () => Promise.resolve(LOOP)}}}), LOOP);
+    assert.equal(await actions.readLoop({}), null);
+    assert.equal(await actions.readLoop({kb: {loop: {loadLoop: () => Promise.reject(Error('@be/noggin needs the read-kb permission to do this'))}}}), null);
+    assert.equal(await actions.readLoop({kb: {loop: {loadLoop: () => { throw Error('x'); }}}}), null);
+    assert.equal(await actions.readLoop({kb: {loop: {loadLoop: () => Promise.resolve({})}}}), null);
+    assert.equal(await actions.readLoop({kb: {loop: {loadLoop: () => new Promise(() => {})}}}, 20), null, 'a read that never ends');
 });
 
 test('set_volume: a level 1-10 or a step, through jibo.volume', () => {
@@ -301,7 +359,7 @@ test('who speaks: every tool declares it, and its description, the instructions 
 const MENU_PHRASES = {joke: 'tell me a joke', surprise: 'surprise me', personal_report: 'personal report', weather: 'tell me about the weather',
     news: 'tell me about the news', calendar: 'tell me about my calendar', commute: 'what does my commute look like'};
 const BASE_TOOLS = ['get_time', 'about_jibo', 'dance', 'set_volume', 'check_clock', 'set_timer', 'cancel_timer', 'set_alarm', 'cancel_alarm',
-    'use_skill', 'play_game', 'play_music', 'play_radio', 'open_app', 'go_to_sleep', 'look_away'];
+    'use_skill', 'play_game', 'play_music', 'play_radio', 'open_app', 'introduce', 'go_to_sleep', 'look_away'];
 
 test('cloud tools: none by default; only the ones cloudSkills names are offered, unknown names left out', () => {
     for (const config of [{}, {cloudSkills: []}, {cloudSkills: null}, {cloudSkills: ['story', 'hue']}, []]) {
@@ -322,7 +380,7 @@ const rulesWithout = name => actions.rules({cloudSkills: Object.keys(actions.CLO
 test('cloud tools: the instructions name only the enabled ones', () => {
     const one = actions.rules({cloudSkills: ['weather']});
     assert.match(one, /ask your cloud for weather, play songs/);
-    assert.match(one, /use_skill, play_game, open_app and your cloud tools, call the tool without saying anything first/);
+    assert.match(one, /use_skill, play_game, open_app, introduce and your cloud tools, call the tool without saying anything first/);
     assert.match(one, /For play_music, play_radio, go_to_sleep and look_away, say a short goodbye/);
     assert.match(one, /say a short goodbye and call it; the conversation ends\./);
     assert.doesNotMatch(one, /news|joke|surprise|calendar|commute|personal report/);

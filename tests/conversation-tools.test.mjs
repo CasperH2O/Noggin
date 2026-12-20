@@ -16,8 +16,8 @@ test('actions: tools go in session.update, open_app with the built-in apps and t
     const session = h.sent.find(e => e.type === 'session.update').session;
     assert.equal(session.tool_choice, 'auto');
     assert.deepEqual(session.tools.map(t => t.name), ['get_time', 'about_jibo', 'dance', 'set_volume', 'check_clock', 'set_timer', 'cancel_timer',
-        'set_alarm', 'cancel_alarm', 'use_skill', 'play_game', 'play_music', 'play_radio', 'open_app', 'go_to_sleep', 'look_away', 'remember', 'forget', 'recall']);
-    assert.deepEqual(session.tools.find(t => t.name === 'open_app').parameters.properties.name.enum, ['clock', 'settings', 'menu', 'gallery', 'yoga', 'meet someone new', 'stargazer']);
+        'set_alarm', 'cancel_alarm', 'use_skill', 'play_game', 'play_music', 'play_radio', 'open_app', 'introduce', 'go_to_sleep', 'look_away', 'remember', 'forget', 'recall']);
+    assert.deepEqual(session.tools.find(t => t.name === 'open_app').parameters.properties.name.enum, ['clock', 'settings', 'menu', 'gallery', 'yoga', 'stargazer']);
     h.talk.close();
     const plain = await listening();
     assert.equal(plain.sent.find(e => e.type === 'session.update').session.tools, undefined);
@@ -614,6 +614,41 @@ test('open_app: only listed apps; Noggin comes back afterwards, like use_skill',
     }
 });
 
+test('introduce: someone in the Loop opens Introductions for them and comes back; someone not in it opens nothing (D274)', async () => {
+    const intro = (id, type) => ['@be/introductions', {nlu: {intent: 'enrollment', entities: Object.assign({domain: 'introductions', enrollmentType: type}, id ? {loopMemberReferent: id} : {})}, match: {skipSurprises: true}}];
+    const acts = fakeActions();
+    const h = await listening({actions: acts});
+    await youSay(h, 'can you learn my face, I am sam');
+    callReply(h, 'r1', '', [['introduce', {name: 'SAM', part: 'face'}]]);
+    await until(() => acts.redirects.length === 1);
+    assert.deepEqual(acts.redirects[0], intro('p-sam', 'face'));
+    assert.equal(acts.handovers[0].tool, 'introduce'); assert.equal(acts.handovers[0].comeback, true);
+    assert.equal(acts.handovers[0].target, '@be/introductions');
+    assert.deepEqual(acts.handovers[0].args, {name: 'Sam', part: 'face'});
+    h.talk.close();
+    // Not in the Loop: the model hears who is, and where people are added; nothing opens.
+    const none = fakeActions();
+    const g = await listening({actions: none});
+    await youSay(g, 'add my friend Lotte to your loop');
+    callReply(g, 'r1', '', [['introduce', {name: 'Lotte'}, 'x1']]);
+    await until(() => g.sent.some(e => e.item && e.item.call_id === 'x1'));
+    const out = JSON.parse(g.sent.find(e => e.item && e.item.call_id === 'x1').item.output);
+    assert.equal(out.ok, false);
+    assert.match(out.error, /^Lotte is not in Jibo's Loop \(the Loop: Sam, Ana\)\..*People page of BEacon/);
+    assert.equal(none.redirects.length, 0);
+    g.talk.close();
+    // No name, or a Loop that cannot be read: Introductions opens and asks itself.
+    for (const [over, args] of [[{}, {}], [{readLoop: () => Promise.resolve(null)}, {name: 'Sam'}], [{readLoop: () => Promise.reject(Error('x'))}, {name: 'Sam'}]]) {
+        const a = fakeActions(over);
+        const k = await listening({actions: a});
+        await youSay(k, 'get to know someone');
+        callReply(k, 'r1', '', [['introduce', args]]);
+        await until(() => a.redirects.length === 1);
+        assert.deepEqual(a.redirects[0], intro(null, 'unknown'), JSON.stringify(args));
+        k.talk.close();
+    }
+});
+
 test('cancel_timer / cancel_alarm: nothing set in the clock\'s record means no handover; the model says so', async () => {
     const acts = fakeActions({readClock: () => Promise.resolve({timer: {set: false}, alarm: {set: false}})});
     const h = await listening({actions: acts});
@@ -852,6 +887,22 @@ test('a reply that hands over to another skill: Jibo says its first line, the re
     assert.ok(h.logs.some(e => e.kind === 'lines_dropped' && e.why === 'handover' && e.turn === 1));
     h.talk.close('closed');
     assert.equal(await ended, 'handover');
+});
+test('introduce reads the Loop first, yet its reply also says only the first line; the comeback names the person (D277)', async () => {
+    const acts = fakeActions();
+    const h = harness({actions: acts});
+    h.talk.open(); await untilListening(h);
+    const before = h.said.length;
+    await youSay(h, 'get to know Sam');
+    callReply(h, 'r1', 'Oh, nice. Let us get to know Sam! ', [['introduce', {name: 'Sam'}]]);
+    await until(() => acts.redirects.length === 1);
+    const said = h.said.slice(before).join(' ');
+    assert.match(said, /Oh, nice/); assert.doesNotMatch(said, /get to know Sam/);
+    assert.ok(h.logs.some(e => e.kind === 'lines_dropped' && e.why === 'handover'));
+    h.talk.close('closed');
+    assert.match(realtime.resumeNote({tool: 'introduce', args: {name: 'Sam', part: 'face'}, pairs: []}, null, 'Anything else?'), /Then you used introduce \(Sam, face\) and that skill took over/);
+    assert.match(realtime.resumeNote({tool: 'introduce', args: {name: 'Sam', part: 'all'}, pairs: []}, null, 'Anything else?'), /used introduce \(Sam\) and/);
+    assert.match(realtime.resumeNote({tool: 'introduce', args: {}, pairs: []}, null, 'Anything else?'), /used introduce and/);
 });
 test('a reply whose handover cannot happen, or that ends the conversation, is said in full (D270)', async () => {
     for (const [words, call, check] of [
@@ -1141,10 +1192,10 @@ test('back after a picture: the note names what was shown, and that the cloud di
 // ---- moved here from other sections ----
 test('timer tools: the instructions and tool descriptions say to call them without words first', () => {
     const text = realtime.voiceSetup({});
-    assert.match(text, /For get_time, set_timer, cancel_timer, set_alarm, cancel_alarm, use_skill, play_game and open_app, call the tool without saying anything first/);
+    assert.match(text, /For get_time, set_timer, cancel_timer, set_alarm, cancel_alarm, use_skill, play_game, open_app and introduce, call the tool without saying anything first/);
     assert.doesNotMatch(text, /"Okay!"/);
     const tools = require(path.join(source, 'noggin/lib/actions.js')).tools({});
-    for (const name of ['get_time', 'set_timer', 'cancel_timer', 'set_alarm', 'cancel_alarm', 'use_skill', 'play_game', 'open_app']) assert.match(tools.find(t => t.name === name).description, /without saying anything first/);
+    for (const name of ['get_time', 'set_timer', 'cancel_timer', 'set_alarm', 'cancel_alarm', 'use_skill', 'play_game', 'open_app', 'introduce']) assert.match(tools.find(t => t.name === name).description, /without saying anything first/);
 });
 
 // ---- turning to "Hey Jibo" during a dance ----

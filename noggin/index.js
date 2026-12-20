@@ -140,6 +140,7 @@ class Noggin extends BeSkill {
                 handover: state => this.watchHandover(state, config, log),
                 handoverFailed: () => { stopWatching(); cloudTurn.release(); },
                 readClock: () => clock.readClock(jibo),
+                readLoop: () => actions.readLoop(jibo),
                 setVolume: args => actions.setVolume(jibo, args),
                 installed: pkg => actions.installed(name => require.resolve(name), pkg),
                 localTime: () => clock.localTime(jibo),
@@ -212,7 +213,7 @@ class Noggin extends BeSkill {
             log.write({kind: 'comeback', ok: true, said: said.slice(0, 300), ms: Date.now() - started});
             resume = {at: Date.now(), pairs: state.pairs, tool: state.tool, args: state.args, said: said};
             if (!comeback.relaunch(jibo, OWN)) { resume = null; log.write({kind: 'comeback', ok: false, reason: 'no_relaunch'}); }
-        }, {own: OWN, timeoutMs: config.comebackMinutes * 60000, leaveMs: LEAVE_MS,
+        }, {own: OWN, timeoutMs: comeback.timeoutFor(state, config.comebackMinutes * 60000), leaveMs: LEAVE_MS,
             quietMs: comeback.quietFor(state), onGiveUp: (reason, ms) => {
             if (watcher === w) watcher = null;
             cloudTurn.release();

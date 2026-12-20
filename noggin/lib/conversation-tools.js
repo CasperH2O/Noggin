@@ -182,7 +182,7 @@ const methods = {
         });
     },
     // dance, about_jibo, set_volume, check_clock, remember/forget/recall, and the first step of
-    // cancel_timer/cancel_alarm.
+    // cancel_timer/cancel_alarm and introduce.
     runLocal(run, args, turn) {
         const acts = this.acts;
         if (run === 'memory') {
@@ -205,6 +205,20 @@ const methods = {
                 .then(result => { this.speaking = false; return result; });
         }
         if (run === 'volume') return Promise.resolve(acts.setVolume ? acts.setVolume(args || {}) : {ok: false, error: 'Jibo cannot change his volume right now'});
+        if (run === 'learn') {
+            // The person from the Loop, so Introductions does not ask again (D274). No name, or a Loop
+            // that cannot be read: Introductions asks, or shows the Loop to tap.
+            const name = args && args.name, part = args && args.part, asked = {name: name, part: part};
+            if (!name) return Promise.resolve({handover: actions.learnPerson(null, part, asked)});
+            return Promise.resolve().then(() => acts.readLoop ? acts.readLoop() : null).catch(() => null).then(loop => {
+                if (!loop) return {handover: actions.learnPerson(null, part, asked)};
+                const found = apps.pickLooper(loop, name);
+                if (found.id) return {handover: actions.learnPerson(found.id, part, {name: found.name, part: part})};
+                if (found.several) return {ok: false, error: 'more than one person in Jibo\'s Loop is called that (' + found.several.join(', ') + '): ask which one'};
+                return {ok: false, error: name + ' is not in Jibo\'s Loop' + (found.none.length ? ' (the Loop: ' + found.none.join(', ') + ')' : '') +
+                    '. If they meant someone in the Loop, ask who. Jibo cannot add people himself: a grown-up adds them on the People page of BEacon, then Jibo can learn them.'};
+            });
+        }
         if (run === 'clock' || run === 'cancel') {
             // Read the clock's record. check_clock answers from it, and if it can't be read the
             // clock itself answers; a cancel goes to the clock only if there is something to cancel.

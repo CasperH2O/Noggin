@@ -192,10 +192,12 @@ const methods = {
     },
     // Does this turn hand over to another skill or the cloud, which then speaks (D118)? A call that
     // fails its plan (an unknown app, a switch that is off) or runs in Noggin keeps all the words.
+    // introduce reads the Loop first and usually hands over; when it does not, the model's next reply speaks (D277).
     handsOver(turn) {
         return !!(this.acts && turn.calls && turn.calls.some(call => {
             if (actions.voiceOf(call.name) !== 'skill') return false;
             const kind = actions.plan(call.name, call.args, this.config).kind;
+            if (call.name === 'introduce' && kind === 'local') return true;
             return kind === 'handover' || kind === 'cloud';
         }));
     },

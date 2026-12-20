@@ -111,6 +111,20 @@ test('Look It Up opened with a question brings Noggin back after a shorter quiet
     assert.ok(comeback.ANSWERED_QUIET_MS < 1500);
 });
 
+test('Introductions gets at least 20 minutes to come back, a longer setting stays; other handovers keep the setting (D275)', async () => {
+    const comeback = Module.createRequire(import.meta.url)(path.join(source, 'noggin/lib/comeback.js'));
+    const original = comeback.watch, seen = [];
+    comeback.watch = (j, be, back, options) => { seen.push(options.timeoutMs); return {cancel() {}}; };
+    try {
+        const s = skill(), log = {write() {}};
+        s.watchHandover({comeback: true, pairs: [], tool: 'introduce', target: '@be/introductions', args: {name: 'Sam'}}, {comebackMinutes: 5}, log);
+        s.watchHandover({comeback: true, pairs: [], tool: 'introduce', target: '@be/introductions', args: {}}, {comebackMinutes: 45}, log);
+        s.watchHandover({comeback: true, pairs: [], tool: 'set_timer', target: '@be/clock', args: {}}, {comebackMinutes: 5}, log);
+    } finally { comeback.watch = original; }
+    assert.deepEqual(seen, [comeback.LONG_MS, 45 * 60000, 5 * 60000]);
+    assert.equal(comeback.LONG_MS, 20 * 60000);
+});
+
 test('closed while a voice launch is still ending the old conversation: no new conversation starts (D166)', async () => {
     const events = [];
     const s = skill();

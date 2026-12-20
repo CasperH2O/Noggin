@@ -137,6 +137,7 @@ function fakeActions(over = {}) {
         handover: state => a.handovers.push(state),
         handoverFailed: () => { a.failed++; },
         readClock: over.readClock || (() => Promise.resolve({timer: {set: true, remaining_s: 300, remaining: '5 minutes', length_s: 600}, alarm: {set: false}})),
+        readLoop: over.readLoop || (() => Promise.resolve([{_id: 'jibo', isJibo: true, data: {}}, {_id: 'p-sam', data: {firstName: 'Sam'}}, {_id: 'p-ana', data: {firstName: 'Ana'}}])),
         setVolume: over.setVolume || (args => { a.volume = args; return {ok: true, volume: args.level || 7, of: 10}; }),
         installed: over.installed || (() => true),
         localTime: () => ({year: 2026, monthNum: 10, date: 13, dayOfWeek: 'Friday', hour: 15, minute: 7, zone: 'Europe/Amsterdam'}),

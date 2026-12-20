@@ -20,7 +20,7 @@ const REQUEST_TIMEOUT_MS = 15000;
 const MODELS_KEEP_MS = 6 * 3600000, MODELS_REFRESH_MS = 60000;
 const MAX_CONNECTIONS = 16;
 // The persona size the page recommends: the instructions sent at every conversation start.
-const BUDGET = 6600;
+const BUDGET = 6700;   // D276
 // BEacon runs in the same Be process; its list of custom skills carries each README (D33).
 const BEACON_PORT = 8123;
 const BEACON_TIMEOUT_MS = 4000;

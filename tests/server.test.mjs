@@ -349,7 +349,7 @@ test('GET /api/skills/found: BEacon\'s installed skills as suggestions, without 
             {name: 'Bluetooth Settings', pkg: '@be/bluetooth-settings', label: 'Bluetooth Settings', about: ''},
             {name: 'Stargazer', pkg: '@be/stargazer', label: 'Stargazer', about: ''},
             {name: 'TeleJibo', pkg: '@be/telejibo', label: 'TeleJibo', about: ''}]);
-        assert.ok(body.builtIn.includes('clock') && body.builtIn.includes('meet someone new'));
+        assert.ok(body.builtIn.includes('clock') && !body.builtIn.includes('meet someone new'), 'Introductions has its own tool');
         assert.equal((await r.call('POST', '/api/skills/found', {})).status, 404, 'read-only');
     } finally { await r.stop(); await stub.stop(); }
 });

@@ -5,7 +5,7 @@
 // Each tool's details are at TOOLS; the skills and apps they open are in lib/apps.js.
 // Node 6 / Chrome 53: ES2015 only.
 'use strict';
-const strings = require('./text'), apps = require('./apps'), clock = require('./clock');
+const strings = require('./text'), apps = require('./apps'), clock = require('./clock'), withTimeout = require('./timing').withTimeout;
 const CLOCK = apps.CLOCK, NIMBUS = apps.NIMBUS, IDLE = apps.IDLE, SKILLS = apps.SKILLS, GAMES = apps.GAMES, launch = apps.launch;
 
 const MIN_TIMER_S = 6, MAX_TIMER_S = 24 * 3600;    // @be/clock refuses 5 s or less and more than 24 h
@@ -53,7 +53,9 @@ const LOCAL = {
     dance: {label: 'Dance', tools: ['dance']}, set_volume: {label: 'Volume', tools: ['set_volume']},
     timers: {label: 'Timers and alarms', tools: CLOCK_TOOLS}, use_skill: {label: 'Photos and skills', tools: ['use_skill']},
     games: {label: 'Games', tools: ['play_game']}, play_music: {label: 'Play a song', tools: ['play_music']},
-    play_radio: {label: 'Radio', tools: ['play_radio']}, open_app: {label: 'Open apps', tools: ['open_app']},
+    play_radio: {label: 'Radio', tools: ['play_radio']},
+    // Introductions was one of the apps, so it shares their switch (D273).
+    open_app: {label: 'Open apps and introductions', tools: ['open_app', 'introduce']},
     go_to_sleep: {label: 'Go to sleep', tools: ['go_to_sleep']}, look_away: {label: 'Look away', tools: ['look_away']}
 };
 // The switch a local tool belongs to; undefined for a cloud or memory tool.
@@ -186,6 +188,16 @@ const TOOLS = [
         parameters: {type: 'object', additionalProperties: false, properties: {genre: {type: 'string', enum: Object.keys(RADIO)}}}},
     {name: 'open_app', voice: 'skill', ability: 'open your apps', apps: true,
         description: 'Opens one of Jibo\'s apps on his screen; when the person is done with it, the conversation continues.'},
+    // Jibo's own Introductions (D273); Noggin finds the person in the Loop first (D274). The ability
+    // is open_app's: the instructions stay within their budget, the description says the rest.
+    {name: 'introduce', voice: 'skill', ability: 'open your apps',
+        description: 'Jibo learns to recognise someone from his family (his Loop): their name, voice and face, with Jibo\'s own introductions. ' +
+            'Use it when a person asks Jibo to meet, get to know, learn or recognise them or someone from the family, or to learn their face, ' +
+            'voice or name again, or to add someone to the Loop: the result says when a person is not in the Loop yet. ' +
+            'The introductions are in English. When they are done, the conversation continues.',
+        parameters: {type: 'object', additionalProperties: false, properties: {
+            name: {type: 'string', description: 'The first name of the person to learn, as said; leave it out when it was not said, and Jibo asks.'},
+            part: {type: 'string', enum: apps.PARTS, description: 'Only when the person asks for one thing: face, voice or name; else all.'}}}},
     // Idle's own states (D142): the same hand-off Jibo's "go to sleep" and "look away" commands make.
     {name: 'go_to_sleep', voice: 'leaves', ability: 'go to sleep',
         description: 'Puts Jibo to sleep, when the person asks him to go to sleep or to take a nap.',
@@ -304,6 +316,10 @@ function setTimerOptions(length) {
 function setAlarmOptions(at) {
     return launch('set', 'alarm', {time: at.time, ampm: at.ampm, hours: 'null', minutes: 'null', seconds: 'null'});
 }
+// introduce's handover, once the Loop was read (D274): `id` the person's Loop id, or none for Jibo to ask.
+function learnPerson(id, part, args) {
+    return handover('introduce', apps.INTRODUCTIONS, apps.introductions(id, part), args);
+}
 // check_clock's fallback: the clock answers out loud, so it comes back like a `skill` tool.
 function clockQuery() {
     return {kind: 'handover', target: CLOCK, options: launch('query', 'timer'), comeback: true, args: {}};
@@ -402,6 +418,10 @@ function plan(name, argsText, config) {
     }
     if (name === 'go_to_sleep') return handover(name, IDLE, launch('sleep', 'idle'));
     if (name === 'look_away') return handover(name, IDLE, launch('turnAway', 'idle'));
+    if (name === 'introduce') {
+        const who = given(args, 'name') ? String(args.name).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 60) : '';
+        return {kind: 'local', run: 'learn', args: {name: who || undefined, part: apps.PARTS.indexOf(args.part) >= 0 ? args.part : undefined}};
+    }
     if (name === 'open_app') {
         const list = apps.all(config), k = key(args.name);
         if (!list[k]) return {kind: 'error', error: 'that app is not on Jibo\'s list (' + Object.keys(list).join(', ') + ')'};
@@ -422,6 +442,15 @@ function installed(resolve, pkg) {
     try { resolve(pkg); return true; } catch (_) { return false; }
 }
 
+// The Loop's people, for introduce (D274): the knowledge base's nodes, or null when they cannot
+// be read within `timeoutMs`. Only read, never changed.
+function readLoop(jibo, timeoutMs) {
+    const loop = jibo && jibo.kb && jibo.kb.loop;
+    if (!loop || typeof loop.loadLoop !== 'function') return Promise.resolve(null);
+    const read = Promise.resolve().then(() => jibo.kb.onInit ? jibo.kb.onInit() : null).then(() => loop.loadLoop()).then(nodes => Array.isArray(nodes) ? nodes : null);
+    return withTimeout(read, timeoutMs || 2000, () => null).catch(() => null);
+}
+
 // set_volume, through the runtime's own volume control (the click, no screen): {level} or {change}.
 function setVolume(jibo, args) {
     const volume = jibo && jibo.volume;
@@ -435,4 +464,4 @@ function setVolume(jibo, args) {
 }
 
 module.exports = {RADIO, CLOUD, LOCAL, VOICES, TOOLS, voiceOf, cloudSkills, localSkills, upgradeLocal, offered, isOffered, rules, tools,
-    plan, clockQuery, clockCancel, installed, setVolume, claimed};
+    plan, clockQuery, clockCancel, learnPerson, installed, readLoop, setVolume, claimed};

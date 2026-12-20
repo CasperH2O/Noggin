@@ -156,7 +156,7 @@ const SCHEMA = [
     {key: 'openApps', type: 'map', max: apps.MAX_APPS, noteMax: apps.NOTE_MAX, default: {}, tab: 'skills', group: 'Jibo\'s skills', label: 'Extra apps',
         help: 'Apps Jibo may open by name, next to his own. Say what each one does, so Noggin knows when to open it.'},
     {key: 'comebackMinutes', type: 'number', min: 1, max: 60, unit: 'min', default: 5, tab: 'skills', group: 'Jibo\'s skills', label: 'Come back within',
-        help: 'After an app or skill, Noggin comes back once it is done, if that is within this time.', advanced: true},
+        help: 'After an app or skill, Noggin comes back once it is done, if that is within this time (for Jibo\'s introductions at least 20 minutes).', advanced: true},
     {key: 'actionTimeoutMs', type: 'number', min: 1000, max: 60000, unit: 'ms', default: 6000, tab: 'skills', group: 'Jibo\'s skills', label: 'Handover timeout',
         help: 'How long another skill may take to open.', advanced: true},
 

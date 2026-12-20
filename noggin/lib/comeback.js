@@ -20,6 +20,13 @@ function quietFor(state) {
     const asked = state && state.args && state.args.question;
     return asked && ANSWERS_AND_CLOSES.indexOf(state.target) >= 0 ? ANSWERED_QUIET_MS : QUIET_MS;
 }
+// Introductions takes a few minutes per person, more with retries or a second person: Noggin
+// waits at least LONG_MS for it, whatever `comebackMinutes` says (D275).
+const LONG_MS = 20 * 60000, LONG_SKILLS = ['@be/introductions'];
+// How long to wait for the skill a handover ({target}) opened, given the setting's `configMs`.
+function timeoutFor(state, configMs) {
+    return state && LONG_SKILLS.indexOf(state.target) >= 0 ? Math.max(configMs || 0, LONG_MS) : configMs;
+}
 // What the other skill said goes back to the model; an app may talk for up to an hour (D40).
 const SAID_MAX = 2000;
 // Until when Noggin may still come back, on Be's `global` for the face watch in background.js
@@ -103,4 +110,4 @@ function relaunch(jibo, skillID) {
     return false;
 }
 
-module.exports = {watch, relaunch, plain, pending, quietFor, QUIET_MS, ANSWERED_QUIET_MS};
+module.exports = {watch, relaunch, plain, pending, quietFor, timeoutFor, QUIET_MS, ANSWERED_QUIET_MS, LONG_MS};

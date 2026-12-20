@@ -31,10 +31,40 @@ const APPS = {
     menu: {pkg: '@be/main-menu', options: launch('menu', 'main-menu')},
     gallery: {pkg: '@be/gallery', options: launch('menu', 'gallery')},
     // @be/exercise reads intent and entities from the top level of its options, not from nlu.
-    yoga: {pkg: '@be/exercise', options: Object.assign(launch('exerciseDoYoga', 'exercise'), {intent: 'exerciseDoYoga', entities: {}})},
-    // @be/introductions reads nlu.entities without a check: it must be there.
-    'meet someone new': {pkg: '@be/introductions', options: launch('enrollment', 'introductions')}
+    yoga: {pkg: '@be/exercise', options: Object.assign(launch('exerciseDoYoga', 'exercise'), {intent: 'exerciseDoYoga', entities: {}})}
 };
+// Jibo's Introductions for introduce (D273): he learns a Loop member's name, voice and face.
+const INTRODUCTIONS = '@be/introductions';
+const PARTS = ['all', 'face', 'voice', 'name'];
+// Its launch, as Jibo's own "meet ..." phrases send it: `id` the Loop member's id, or none for Jibo
+// to ask; `part` one of PARTS. @be/introductions reads nlu.entities without a check: it must be there.
+function introductions(id, part) {
+    const entities = {enrollmentType: PARTS.indexOf(part) >= 0 ? part : 'unknown'};
+    if (id) entities.loopMemberReferent = id;
+    return launch('enrollment', 'introductions', entities);
+}
+// Jibo's own row in the Loop, which nobody can enrol: Introductions and BEacon skip it the same way.
+function isRobot(looper) {
+    const data = looper && looper.data || {};
+    return !looper || !!looper.isJibo || !data.firstName || data.type === 'robot';
+}
+// A name to compare: lower case, no accents, no "'s", letters, digits and single spaces only.
+const looseName = text => key(strings.fold(String(text || '').replace(/['\u2019]s\b/gi, ''))).replace(/[^a-z0-9 ]+/g, '').replace(/ +/g, ' ').trim();
+// The Loop member called `name` (first name or nickname, case and accents ignored), from the Loop's
+// nodes (D274): {id, name} | {none: [names]} | {several: [names]}. The names are the people's own.
+function pickLooper(loop, name) {
+    const people = (Array.isArray(loop) ? loop : []).filter(looper => !isRobot(looper)).map(looper => ({
+        id: looper.id || looper._id, first: looper.data.firstName, nick: looper.data.nickName || ''
+    })).filter(person => typeof person.id === 'string' && person.id);
+    const wanted = looseName(name), shown = list => list.map(person => person.nick || person.first);
+    if (!wanted) return {none: shown(people)};
+    let found = people.filter(person => looseName(person.first) === wanted || looseName(person.nick) === wanted);
+    // "Sam Jones": the first word alone, when the whole name matched no one.
+    const first = wanted.split(' ')[0];
+    if (!found.length) found = people.filter(person => looseName(person.first).split(' ')[0] === first);
+    if (found.length === 1) return {id: found[0].id, name: shown(found)[0]};
+    return found.length ? {several: shown(found)} : {none: shown(people)};
+}
 // Jibo's skills for use_skill: each speaks, ends by itself within a minute or two, and Noggin
 // comes back afterwards.
 const SKILLS = {
@@ -190,5 +220,6 @@ function suggestions(inventory, config) {
     return out.sort(byName).slice(0, MAX_FOUND);
 }
 
-module.exports = {CLOCK, NIMBUS, IDLE, APPS, SKILLS, GAMES, APP_NAME, APP_PACKAGE, MAX_APPS, NOTE_MAX,
-    launch, appEntry, cleanNote, cutNote, extras, all, notes, optionsOf, openOptions, spokenName, readmeNote, suggestions};
+module.exports = {CLOCK, NIMBUS, IDLE, APPS, SKILLS, GAMES, INTRODUCTIONS, PARTS, APP_NAME, APP_PACKAGE, MAX_APPS, NOTE_MAX,
+    launch, appEntry, cleanNote, cutNote, extras, all, notes, optionsOf, openOptions, spokenName, readmeNote, suggestions,
+    introductions, pickLooper};
