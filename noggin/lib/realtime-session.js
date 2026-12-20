@@ -60,10 +60,10 @@ function textDelta(event) {
     return event && (event.type === 'response.output_text.delta' || event.type === 'response.text.delta') ? String(event.delta || '') : null;
 }
 
-// The persona as the person wrote it (SOUL, then IDENTITY); voiceSetup() adds what is true in
-// this voice conversation after it.
-function personaText(soul, identity) {
-    const parts = [soul, identity].map(text => String(text || '').trim()).filter(Boolean);
+// The persona as the person wrote it (SOUL, then the family-safe rules when there are any, then IDENTITY);
+// voiceSetup() adds what is true in this voice conversation after it.
+function personaText(soul, safety, identity) {
+    const parts = [soul, safety, identity].map(text => String(text || '').trim()).filter(Boolean);
     return parts.join('\n\n') || 'You are Jibo, the little social robot: curious, warm, playful and a bit silly.';
 }
 // The memory part of a conversation for these settings: null when memory is off, else {learn,
@@ -139,15 +139,18 @@ function voiceSetup(toolConfig, memory, senses, language) {
         (offered.length ? unseen + '. ' : '') + tools +
         'Your person ends the conversation by saying goodbye.';
 }
-function instructions(soul, identity, toolConfig, memory, senses, language) {
-    return personaText(soul, identity) + '\n\n' + voiceSetup(toolConfig, memory, senses, language);
+// safety: the family-safe rules, or nothing when the child-safety switch is off (D284). Last, so older callers still fit;
+// new code should call forConfig(), which decides that.
+function instructions(soul, identity, toolConfig, memory, senses, language, safety) {
+    return personaText(soul, safety, identity) + '\n\n' + voiceSetup(toolConfig, memory, senses, language);
 }
 // The instructions a conversation with these settings gets. The skill and the settings page both
 // build them here, so the size the page shows is the size Noggin sends (D190).
-// persona: {soul, identity}; memory and language as for instructions().
+// persona: {soul, safety, identity}; memory and language as for instructions().
 function forConfig(config, persona, memory, language) {
     const senses = {presence: config.presence !== false, emoji: config.emoji !== false, chosen: config.language};
-    return instructions(persona.soul, persona.identity, config.actions ? config : null, memory, senses, language);
+    return instructions(persona.soul, persona.identity, config.actions ? config : null, memory, senses, language,
+        config.childSafety !== false ? persona.safety : '');
 }
 // The first system message of every session (D181): what changes from one conversation to the
 // next. Built once per conversation, so a reconnect sends the same text and keeps the cache.

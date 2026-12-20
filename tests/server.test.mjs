@@ -53,9 +53,10 @@ test('GET /api/settings: schema, values, persona with its packaged text, budget;
         assert.equal(state.values.silenceSeconds, 30);
         assert.equal(state.key.set, true);
         assert.ok(state.schema.find(f => f.key === 'realtimeModel'));
-        assert.match(state.persona.soul, /Family safe/);
+        assert.match(state.persona.safety, /Family safe/);
         assert.equal(state.persona.packaged.soul, state.persona.soul);
-        assert.deepEqual(state.persona.edited, {soul: false, identity: false, facts: false});
+        assert.equal(state.persona.packaged.safety, state.persona.safety);
+        assert.deepEqual(state.persona.edited, {soul: false, safety: false, identity: false, facts: false});
         assert.ok(state.budget.chars > 1000 && state.budget.recommended === server.BUDGET);
         // The size a conversation with these settings sends, memory sentences included (D190).
         const realtime = require(path.join(source, 'noggin/lib/realtime-session.js'));
@@ -64,6 +65,11 @@ test('GET /api/settings: schema, values, persona with its packaged text, budget;
         const sent = realtime.forConfig(values, persona, realtime.memorySetup(values), 'en');
         assert.equal(state.budget.chars, sent.length);
         assert.ok(sent.length > realtime.forConfig(values, persona, null, values.language).length);
+        // Switched off, the page measures the instructions without the Safety text (D284).
+        await r.call('POST', '/api/settings', {values: {childSafety: false}});
+        const off = await (await r.call('GET', '/api/settings')).json();
+        assert.equal(off.values.childSafety, false);
+        assert.equal(state.budget.chars - off.budget.chars, persona.safety.trim().length + 2, 'the block and the blank line before it');
     } finally { await r.stop(); }
 });
 

@@ -168,11 +168,55 @@ test('public view: never the key, only whether one is set and a hint', () => {
     assert.equal(view.values.apiKey, undefined);
 });
 
+test('childSafety: a switch, on by default, with the popup entry in step', () => {
+    const field = settings.SCHEMA.find(f => f.key === 'childSafety');
+    assert.equal(field.type, 'bool'); assert.equal(field.default, true);
+    const dir = temp();
+    settings.update(dir, {apiKey: KEY});
+    assert.equal(settings.read(dir).childSafety, true, 'nothing stored: on');
+    assert.equal(settings.update(dir, {childSafety: false}).ok, true);
+    assert.equal(settings.read(dir).childSafety, false);
+    assert.equal(settings.update(dir, {childSafety: null}).ok, true);
+    assert.equal(settings.read(dir).childSafety, true, 'back to the default');
+    assert.equal(settings.update(dir, {childSafety: 'no'}).ok, false);
+});
+
+test('persona: an edited SOUL from before the Safety part gives its rules to SAFETY.md, once (D284)', () => {
+    const dir = temp(), soulFile = path.join(dir, 'persona/SOUL.md'), safetyFile = path.join(dir, 'persona/SAFETY.md');
+    const packaged = settings.persona(dir);
+    const rules = packaged.safety.trim().replace('Keep every answer right for a young child.', 'Keep every answer right for a seven year old.');
+    // A pirate soul that ended with edited rules.
+    fs.mkdirSync(path.join(dir, 'persona'), {recursive: true});
+    fs.writeFileSync(soulFile, 'You are a pirate robot.\n\n' + rules + '\n');
+    const split = settings.persona(dir);
+    assert.equal(split.soul, 'You are a pirate robot.\n'); assert.equal(split.edited.soul, true);
+    assert.match(split.safety, /seven year old/); assert.equal(split.edited.safety, true);
+    const stamp = fs.statSync(soulFile).mtimeMs;
+    assert.deepEqual(settings.persona(dir), split, 'a second read changes nothing');
+    assert.equal(fs.statSync(soulFile).mtimeMs, stamp);
+    // An SOUL that is the old packaged text with the unchanged rules: no edit at all afterwards.
+    fs.rmSync(safetyFile); fs.writeFileSync(soulFile, packaged.soul + '\n' + packaged.safety);
+    const same = settings.persona(dir);
+    assert.deepEqual(same.edited, {soul: false, safety: false, identity: false, facts: false});
+    assert.ok(!fs.existsSync(soulFile) && !fs.existsSync(safetyFile));
+    // Text the person put after the rules stays in the soul; a block that cannot fit SAFETY.md is left alone.
+    fs.rmSync(safetyFile, {force: true}); fs.writeFileSync(soulFile, 'Pirate.\n\n' + rules + '\n\nAlways say arr.\n');
+    const tail = settings.persona(dir);
+    assert.equal(tail.soul, 'Pirate.\n\nAlways say arr.\n'); assert.match(tail.safety, /seven year old/);
+    const huge = 'Family safe (always)\n' + '- rule\n'.repeat(700), before = 'Pirate.\n\n' + huge;
+    fs.rmSync(safetyFile, {force: true}); fs.writeFileSync(soulFile, before);
+    assert.equal(settings.persona(dir).soul, before); assert.ok(!fs.existsSync(safetyFile));
+    // SAFETY.md already there: it wins, the rules in SOUL are only cut.
+    fs.writeFileSync(safetyFile, 'Own rules.\n'); fs.writeFileSync(soulFile, 'Pirate.\n\n' + rules + '\n');
+    const own = settings.persona(dir);
+    assert.equal(own.safety, 'Own rules.\n'); assert.equal(own.soul, 'Pirate.\n');
+});
+
 test('persona: packaged by default; an edit overrides it; null or the packaged text removes the edit; limits', () => {
     const dir = temp();
     const packaged = settings.persona(dir);
-    assert.deepEqual(packaged.edited, {soul: false, identity: false, facts: false});
-    assert.match(packaged.soul, /Family safe/);
+    assert.deepEqual(packaged.edited, {soul: false, safety: false, identity: false, facts: false});
+    assert.match(packaged.safety, /Family safe/); assert.doesNotMatch(packaged.soul, /Family safe/);
     assert.deepEqual(settings.updatePersona(dir, {soul: 'You are a pirate robot.'}), {ok: true, errors: {}});
     const edited = settings.persona(dir);
     assert.equal(edited.soul, 'You are a pirate robot.'); assert.equal(edited.edited.soul, true);

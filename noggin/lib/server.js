@@ -126,7 +126,7 @@ function create(options) {
         const limits = {}, packaged = {};
         Object.keys(settings.PERSONA).forEach(name => { limits[name] = settings.PERSONA[name].max; packaged[name] = settings.packaged(name); });
         return {version: version, schema: settings.schemaView(), values: view.values, key: view.key, adminKey: view.adminKey, problems: view.problems, broken: view.broken,
-            persona: {soul: persona.soul, identity: persona.identity, facts: persona.facts, edited: persona.edited, max: limits, packaged: packaged},
+            persona: {soul: persona.soul, safety: persona.safety, identity: persona.identity, facts: persona.facts, edited: persona.edited, max: limits, packaged: packaged},
             budget: {chars: chars, recommended: BUDGET}, voices: voiceStatus()};
     }
 

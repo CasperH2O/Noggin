@@ -23,17 +23,18 @@ const quiet = () => { const lines = []; return {lines, info: m => lines.push('in
 test('settings, memory, persona and logs move; the old folder stays; the key file is private', () => {
     const {from, to} = folders();
     put(from, 'settings.json', '{"apiKey":"sk-test"}'); put(from, 'memory.json', '{"facts":[]}');
-    put(from, 'persona/SOUL.md', 'soul'); put(from, 'persona/other.txt', 'not persona');
+    put(from, 'persona/SOUL.md', 'soul'); put(from, 'persona/SAFETY.md', 'rules'); put(from, 'persona/other.txt', 'not persona');
     put(from, 'logs/conversation-20260101-120000.jsonl', '{}\n'); put(from, 'logs/notes.txt', 'x');
     const log = quiet();
-    assert.equal(migrate.run({from, to, log}), 4);
+    assert.equal(migrate.run({from, to, log}), 5);
     assert.equal(fs.readFileSync(path.join(to, 'settings.json'), 'utf8'), '{"apiKey":"sk-test"}');
     assert.equal(fs.readFileSync(path.join(to, 'persona/SOUL.md'), 'utf8'), 'soul');
+    assert.equal(fs.readFileSync(path.join(to, 'persona/SAFETY.md'), 'utf8'), 'rules');
     assert.ok(fs.existsSync(path.join(to, 'logs/conversation-20260101-120000.jsonl')));
     assert.ok(!fs.existsSync(path.join(to, 'persona/other.txt')) && !fs.existsSync(path.join(to, 'logs/notes.txt')));
     assert.ok(fs.existsSync(path.join(from, 'settings.json')), 'the old folder is left alone');
     if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(to, 'settings.json')).mode & 0o077, 0);
-    assert.match(log.lines.join('\n'), /copied 4 files/);
+    assert.match(log.lines.join('\n'), /copied 5 files/);
     assert.equal(settings.load(to).secrets.apiKey, 'sk-test');
 });
 

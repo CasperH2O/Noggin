@@ -19,7 +19,8 @@
             icon: '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-8l-4.5 3.5V16H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5Z"/><path d="M8 9.5h8M8 12.5h5"/>'}
     ];
     const PERSONA_PARTS = [
-        {name: 'soul', title: 'Soul', help: 'Who Jibo is and how he speaks, including the family-safe rules.'},
+        {name: 'soul', title: 'Soul', help: 'Who Jibo is and how he speaks.'},
+        {name: 'safety', title: 'Safety', help: 'The family-safe rules, for when a child is listening. Sent only while "Child-safety rules" is on, in Behaviour.'},
         {name: 'identity', title: 'Identity', help: 'Facts about Jibo that go with every conversation.'},
         {name: 'facts', title: 'More facts', help: 'Looked up only when someone asks about Jibo.'}
     ];
@@ -35,7 +36,7 @@
 
     let state = null;          // the last answer of GET /api/settings
     let pending = {};          // setting key -> new value (null: back to the default)
-    let personaPending = {};   // soul|identity|facts -> new text
+    let personaPending = {};   // soul|safety|identity|facts -> new text
     let newKey = '';
     let newAdminKey = '';
     let errors = {values: {}, persona: {}};
@@ -519,7 +520,11 @@
         const budgetText = el('span');
         function budget() {
             // The robot measured the saved texts; the difference is what the edits add or remove.
-            const delta = ['soul', 'identity'].reduce((sum, name) => sum + personaText(name).length - state.persona[name].length, 0);
+            let delta = ['soul', 'identity'].reduce((sum, name) => sum + personaText(name).length - state.persona[name].length, 0);
+            // The Safety text counts only while the switch is on: what the page measured at its last save, against what is set now.
+            // As the server counts it: the trimmed text and the blank line before it.
+            const block = text => text.trim() ? text.trim().length + 2 : 0;
+            delta += (current('childSafety') !== false ? block(personaText('safety')) : 0) - (state.values.childSafety !== false ? block(state.persona.safety) : 0);
             const chars = state.budget.chars + delta, limit = state.budget.recommended;
             budgetText.textContent = chars.toLocaleString() + ' / ' + limit.toLocaleString();
             meterBar.style.width = Math.min(100, chars / limit * 100) + '%';

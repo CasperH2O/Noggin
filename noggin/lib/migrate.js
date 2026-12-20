@@ -13,7 +13,7 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024;
 // and recap transcripts are told apart as lib/conversation-log.js does.
 const CONVERSATIONS_KEPT = 30, CONVERSATION_NAME = /^conversation-(\d{8}-\d{6})\.jsonl$/;
 const RECAPS_KEPT = 10, RECAP_NAME = /^recap-(\d{8}-\d{6})\.jsonl$/;
-const PERSONA_NAME = /^(?:SOUL|IDENTITY|FACTS)\.md$/;
+const PERSONA_NAME = /^(?:SOUL|SAFETY|IDENTITY|FACTS)\.md$/;
 
 function exists(file) { try { fs.statSync(file); return true; } catch (_) { return false; } }
 // A missing file or folder is nothing to copy; any other failure (a refused read) ends the copy.

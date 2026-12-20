@@ -68,10 +68,22 @@ test('persona: the packaged persona plus the voice setup, no terminal setup', ()
     assert.match(realtime.sessionNote(new Date(2026, 10, 12, 19, 30)), /^Session note\. This conversation started on Thursday, November 12, 2026, 7:30 PM local time/);
 });
 
+test('child safety switch: the rules are sent by default, left out when it is off, and the rest is the same (D284)', () => {
+    const p = settings.persona(null);
+    const on = realtime.forConfig(DEFAULTS, p, null, 'en'), off = realtime.forConfig(Object.assign({}, DEFAULTS, {childSafety: false}), p, null, 'en');
+    assert.equal(DEFAULTS.childSafety, true);
+    assert.match(on, /Family safe \(always/); assert.doesNotMatch(off, /Family safe|grown-up|sex, romance/);
+    assert.ok(on.length - off.length >= p.safety.trim().length, 'the whole block goes');
+    assert.equal(on.replace(p.safety.trim() + '\n\n', ''), off, 'nothing else changes');
+    assert.ok(on.indexOf('Family safe') > on.indexOf('Never invent a shared memory') && on.indexOf('Family safe') < on.indexOf('Your current setup'), 'after the soul, before the setup');
+    for (const language of ['nl', 'fr']) assert.doesNotMatch(realtime.forConfig(Object.assign({}, DEFAULTS, {childSafety: false}), p, null, language), /Family safe/);
+});
+
 test('persona: family-safe rules and the most-asked facts are in, text-chat abilities are out', () => {
     const p = settings.persona(null);
-    assert.deepEqual(p.edited, {soul: false, identity: false, facts: false}, 'the packaged persona');
-    const text = realtime.instructions(p.soul, p.identity, {});
+    assert.deepEqual(p.edited, {soul: false, safety: false, identity: false, facts: false}, 'the packaged persona');
+    assert.doesNotMatch(p.soul, /Family safe/, 'the rules are a part of their own (D284)');
+    const text = realtime.instructions(p.soul, p.identity, {}, undefined, undefined, undefined, p.safety);
     assert.match(text, /Family safe \(always, because a child may be listening\)/);
     assert.match(text, /sex, romance or flirting/);
     assert.match(text, /tell a grown-up they trust/);

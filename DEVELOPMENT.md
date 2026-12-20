@@ -190,7 +190,7 @@ update. Once the update works you can delete it yourself.
 | Path | What |
 |---|---|
 | `settings.json` | only the settings that differ from the defaults, the API key and the read-only admin key (mode 0600) |
-| `persona/SOUL.md`, `IDENTITY.md`, `FACTS.md` | an edited persona part; without it, the packaged one in `noggin/persona/` |
+| `persona/SOUL.md`, `SAFETY.md`, `IDENTITY.md`, `FACTS.md` | an edited persona part; without it, the packaged one in `noggin/persona/` |
 | `logs/conversation-*.jsonl` | one text log per conversation, the newest 200, at most 2 MB each and 20 MB together |
 | `memory.json` | facts (at most 60 and 2,400 characters), conversation notes (14 days, at most 300) and the recap's bookkeeping (mode 0600, written through `memory.json.new` and a rename) |
 | `memory.json.bad` | a `memory.json` that could not be read, kept aside once |
@@ -204,7 +204,7 @@ The page uses these; anything on the local network can too (no login, like BEaco
 | Request | What |
 |---|---|
 | `GET /api/settings` | schema, values, persona (current and packaged), the instructions size; the key only as a hint |
-| `POST /api/settings` | `{values: {key: value or null}, persona: {soul or identity or facts: text or null}}`; `null` restores the default. All or nothing: `400` with `errors` per field. A new `adminKey` is saved only when OpenAI shows it is read-only |
+| `POST /api/settings` | `{values: {key: value or null}, persona: {soul or safety or identity or facts: text or null}}`; `null` restores the default. All or nothing: `400` with `errors` per field. A new `adminKey` is saved only when OpenAI shows it is read-only |
 | `GET /api/stats` | the Usage tab's Conversations section, from the conversation logs kept: `{ok, total, since, week: {count, ms, averageMs, longestMs}, days: [{day, count, ms}], recent: [{start, day, time, ms, turns, reason, resumed}]}`; days are Jibo's local days, and a comeback after a handover (`resumed`) adds time but is not counted again |
 | `GET /api/usage`, `GET /api/usage?refresh=1` | the Usage tab: `{ok, state, days, models, features, budget, caching, whatIf, perConversation, hours, key, fetchedAt, cached}`; a model or feature has `cost`, `tokens` and `seconds` (audio, per-minute models); `state` is `ok`, `no-key`, `removed` (a saved key had write access and was deleted), `rejected`, `unknown`, `no-match`, `no-api-key` or `error` with `error`. `budget.spent` is what the limit counts: the project's spend for a project limit, else the account's |
 | `GET /api/models`, `GET /api/models?refresh=1` | the Models endpoint's answer for the saved key, kept 6 hours (a refresh within a minute of the last answer gets it, requests during a fetch share one): `{ok, fetchedAt, available: {id: shutdown date or null}, others: {conversation, transcription, expression, helper: [id]}}`; `others` are models that look right for the job, are not tested and have no shutdown announced; `{ok: false, error}` without a key or when OpenAI does not answer. The tested lists are in `lib/models.js` |
@@ -294,7 +294,7 @@ The tests and tools run on a current Node.
 | `noggin/lib/migrate.js` | copies an earlier version's data folder into the skill's own Knowledge folder, once |
 | `noggin/vendor/qrcode.js` | qrcode-generator 1.4.4 (MIT), with its licence |
 | `noggin/web/` | the settings page: plain HTML, CSS and JavaScript |
-| `noggin/persona/` | the default persona: SOUL, IDENTITY and FACTS |
+| `noggin/persona/` | the default persona: SOUL, SAFETY (sent only while `childSafety` is on), IDENTITY and FACTS |
 | `tests/` | unit tests (Node's test runner) |
 | `tools/` | packaging and the expression catalogue builder (not shipped) |
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Noggin's settings: one schema for every setting (default, type, limits, and the label and
 // help the settings page shows), stored in settings.json in Noggin's data folder, and the
-// persona: the packaged SOUL, IDENTITY and FACTS, each replaced by an edited copy when there is one.
+// persona: the packaged SOUL, SAFETY, IDENTITY and FACTS, each replaced by an edited copy when there is one.
 // Node 6: ES2015 only.
 'use strict';
 const fs = require('fs'), path = require('path'), url = require('url');
@@ -108,6 +108,9 @@ const SCHEMA = [
     // Notes to the model about whom Jibo recognises by face (lib/presence.js, D145).
     {key: 'presence', type: 'bool', default: true, tab: 'behaviour', group: 'Conversation', label: 'Tell Noggin who Jibo sees',
         help: 'When Jibo recognises someone of his family by face, their name goes to OpenAI as a note, so he can greet them by name. Off: no names leave Jibo.'},
+    // The Safety persona part is sent only while this is on (D284); also in BEacon's popup.
+    {key: 'childSafety', type: 'bool', default: true, tab: 'behaviour', group: 'Conversation', label: 'Child-safety rules',
+        help: 'Jibo keeps his answers right for a young child: the Safety text on the Persona tab goes to OpenAI with every conversation. Turn off only when adults use him alone. Off: the rules are not sent, and the model\'s own safety remains.'},
     {key: 'silenceSeconds', type: 'number', min: 5, max: 3600, unit: 's', default: 60, tab: 'behaviour', group: 'Conversation', label: 'End after silence',
         help: 'The conversation ends after this many seconds of quiet.'},
     {key: 'expressions', type: 'bool', default: true, tab: 'behaviour', group: 'Expressions', label: 'Expressions',
@@ -181,7 +184,9 @@ const BY_KEY = {};
 SCHEMA.forEach(field => { BY_KEY[field.key] = field; });
 const FIELDS = SCHEMA.map(field => field.key);
 
-const PERSONA = {soul: {file: 'SOUL.md', max: 8000}, identity: {file: 'IDENTITY.md', max: 8000}, facts: {file: 'FACTS.md', max: 4000}};
+const PERSONA = {soul: {file: 'SOUL.md', max: 8000}, safety: {file: 'SAFETY.md', max: 4000}, identity: {file: 'IDENTITY.md', max: 8000}, facts: {file: 'FACTS.md', max: 4000}};
+// The heading the family-safe rules had at the end of SOUL.md, before they became a part of their own (D284).
+const SAFETY_HEADING = /^Family safe \(always/m;
 
 function options(field) { return typeof field.options === 'function' ? field.options() : field.options; }
 // A field's default in `language` (D170).
@@ -449,9 +454,31 @@ function schemaView() {
 function packaged(name, packagedDir) {
     try { return fs.readFileSync(path.join(packagedDir || PACKAGED_PERSONA, PERSONA[name].file), 'utf8'); } catch (_) { return ''; }
 }
-// {soul, identity, facts, edited: {soul, identity, facts}}: an edited copy in the data folder
+// An edited SOUL.md from before the Safety part has the family-safe rules at its end: they move to SAFETY.md
+// (an edit of the rules is kept) and SOUL.md loses them (D284). The rules run from their heading to the next
+// blank line (the packaged block has none), so text the person added after them stays in SOUL. A block longer than
+// SAFETY.md may be is left where it is. Idempotent.
+function splitSafety(dir, packagedDir) {
+    const soulFile = path.join(dir, 'persona', PERSONA.soul.file), safetyFile = path.join(dir, 'persona', PERSONA.safety.file);
+    let text;
+    try { text = fs.readFileSync(soulFile, 'utf8'); } catch (_) { return; }
+    const at = text.search(SAFETY_HEADING);
+    if (at < 0) return;
+    const blank = text.slice(at).search(/\n[ \t]*\n/), end = blank < 0 ? text.length : at + blank;
+    const rules = text.slice(at, end).trim(), tail = text.slice(end).trim();
+    if (rules.length > PERSONA.safety.max) return;
+    const rest = text.slice(0, at).replace(/\s+$/, '') + (tail ? '\n\n' + tail : '') + '\n';
+    try {
+        let hasOwn = true;
+        try { fs.statSync(safetyFile); } catch (_) { hasOwn = false; }
+        if (!hasOwn && rules !== packaged('safety', packagedDir).trim()) files.atomic(safetyFile, rules + '\n');
+        if (rest === packaged('soul', packagedDir)) fs.unlinkSync(soulFile); else files.atomic(soulFile, rest);
+    } catch (_) {}
+}
+// {soul, safety, identity, facts, edited: {soul, safety, identity, facts}}: an edited copy in the data folder
 // replaces the packaged text.
 function persona(dir, packagedDir) {
+    if (dir) splitSafety(dir, packagedDir);
     const out = {edited: {}};
     Object.keys(PERSONA).forEach(name => {
         let text = null;
@@ -461,7 +488,7 @@ function persona(dir, packagedDir) {
     });
     return out;
 }
-// Persona changes from the page: {soul|identity|facts: text, or null for the packaged text}.
+// Persona changes from the page: {soul|safety|identity|facts: text, or null for the packaged text}.
 // options.dryRun: check only.
 function updatePersona(dir, patch, options, packagedDir) {
     const errors = {};
