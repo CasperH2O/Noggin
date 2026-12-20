@@ -14,7 +14,7 @@ const openai = require('./lib/openai'), ttsText = require('./lib/tts-text'), rea
 const actions = require('./lib/actions'), clock = require('./lib/clock'), comeback = require('./lib/comeback'), createLog = require('./lib/log');
 const memory = require('./lib/memory'), recap = require('./lib/recap'), trouble = require('./lib/trouble'), budget = require('./lib/budget');
 const SetupScreen = require('./lib/setup-screen'), ExpressionPlayer = require('./lib/expression'), heyJibo = require('./lib/hey-jibo');
-const faceOpen = require('./lib/face-open');
+const faceOpen = require('./lib/face-open'), loop = require('./lib/loop');
 const voice = require('./lib/voice'), lines = require('./lib/lines');
 const fs = require('fs');
 const OWN = require('./package.json').name, VERSION = require('./package.json').version;
@@ -140,7 +140,8 @@ class Noggin extends BeSkill {
                 handover: state => this.watchHandover(state, config, log),
                 handoverFailed: () => { stopWatching(); cloudTurn.release(); },
                 readClock: () => clock.readClock(jibo),
-                readLoop: () => actions.readLoop(jibo),
+                readLoop: () => loop.read(jibo),
+                addPerson: (name, before) => loop.add(jibo, name, before),
                 setVolume: args => actions.setVolume(jibo, args),
                 installed: pkg => actions.installed(name => require.resolve(name), pkg),
                 localTime: () => clock.localTime(jibo),

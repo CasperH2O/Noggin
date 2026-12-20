@@ -614,7 +614,7 @@ test('open_app: only listed apps; Noggin comes back afterwards, like use_skill',
     }
 });
 
-test('introduce: someone in the Loop opens Introductions for them and comes back; someone not in it opens nothing (D274)', async () => {
+test('introduce: someone in the Loop opens Introductions for them and comes back; someone not in it is offered first (D274, D278)', async () => {
     const intro = (id, type) => ['@be/introductions', {nlu: {intent: 'enrollment', entities: Object.assign({domain: 'introductions', enrollmentType: type}, id ? {loopMemberReferent: id} : {})}, match: {skipSurprises: true}}];
     const acts = fakeActions();
     const h = await listening({actions: acts});
@@ -626,15 +626,15 @@ test('introduce: someone in the Loop opens Introductions for them and comes back
     assert.equal(acts.handovers[0].target, '@be/introductions');
     assert.deepEqual(acts.handovers[0].args, {name: 'Sam', part: 'face'});
     h.talk.close();
-    // Not in the Loop: the model hears who is, and where people are added; nothing opens.
+    // Not in the Loop: the model hears who is, spells the name back and asks; nothing opens yet.
     const none = fakeActions();
     const g = await listening({actions: none});
-    await youSay(g, 'add my friend Lotte to your loop');
-    callReply(g, 'r1', '', [['introduce', {name: 'Lotte'}, 'x1']]);
+    await youSay(g, 'meet my friend Lotte');
+    callReply(g, 'r1', '', [['introduce', {name: 'lotte'}, 'x1']]);
     await until(() => g.sent.some(e => e.item && e.item.call_id === 'x1'));
     const out = JSON.parse(g.sent.find(e => e.item && e.item.call_id === 'x1').item.output);
-    assert.equal(out.ok, false);
-    assert.match(out.error, /^Lotte is not in Jibo's Loop \(the Loop: Sam, Ana\)\..*People page of BEacon/);
+    assert.equal(out.ok, true); assert.equal(out.added, false);
+    assert.match(out.next, /^Lotte is not in Jibo's family yet \(his family: Sam, Ana\)\..*"I'd write that L, O, T, T, E\..*add true/);
     assert.equal(none.redirects.length, 0);
     g.talk.close();
     // No name, or a Loop that cannot be read: Introductions opens and asks itself.
@@ -647,6 +647,89 @@ test('introduce: someone in the Loop opens Introductions for them and comes back
         assert.deepEqual(a.redirects[0], intro(null, 'unknown'), JSON.stringify(args));
         k.talk.close();
     }
+});
+
+// One turn of the person's: their words, the model's call, its answer after the tool result, back to listening.
+async function introduceTurn(h, words, n, args) {
+    await youSay(h, words);
+    callReply(h, 'i' + n, '', [['introduce', args, 'c' + n]]);
+    await until(() => h.sent.some(e => e.item && e.item.call_id === 'c' + n));
+    const out = JSON.parse(h.sent.find(e => e.item && e.item.call_id === 'c' + n).item.output);
+    return out;
+}
+test('introduce: someone new is added through BEacon only after an offer in an earlier turn, then Introductions opens for them (D278, D279)', async () => {
+    const added = [];
+    const acts = fakeActions({addPerson: (name, loop) => { added.push([name, loop.length]); return Promise.resolve('p-new'); }});
+    const h = await listening({actions: acts});
+    // Asked to add straight away, without an offer: not added, and offered instead.
+    const early = await introduceTurn(h, 'add my friend Lotte', 1, {name: 'Lotte', add: true});
+    assert.equal(early.ok, false); assert.match(early.error, /^not added yet\. Lotte is not in Jibo's family yet/);
+    reply(h, 'f1', 'Let me spell that: L, O, T, T, E. Shall I add Lotte to my family?');
+    await untilListening(h);
+    assert.equal(added.length, 0);
+    // A different name is not what was offered: a new offer.
+    const other = await introduceTurn(h, 'no, Lotta', 2, {name: 'Lotta', add: true});
+    assert.match(other.error, /I.d write that L, O, T, T, A\./);
+    reply(h, 'f2', 'L, O, T, T, A. Shall I add Lotta?');
+    await untilListening(h);
+    assert.equal(added.length, 0);
+    // Yes, in the next turn, to the name offered: added, then Introductions for the new id.
+    await youSay(h, 'yes');
+    callReply(h, 'i3', '', [['introduce', {name: 'lotta', add: true}, 'c3']]);
+    await until(() => acts.redirects.length === 1);
+    assert.deepEqual(added, [['Lotta', 3]], 'the offer\'s spelling, with the Loop read just before');
+    assert.equal(acts.redirects[0][1].nlu.entities.loopMemberReferent, 'p-new');
+    assert.deepEqual(acts.handovers[0].args, {name: 'Lotta', part: undefined, added: true});
+    assert.ok(h.logs.some(e => e.kind === 'loop_add' && e.ok === true && e.name === 'Lotta'));
+    h.talk.close();
+    assert.match(realtime.resumeNote({tool: 'introduce', args: {name: 'Lotta', added: true}, pairs: []}, null, 'Anything else?'),
+        /used introduce \(Lotta, added to your family first\)/);
+});
+test('introduce: adding that fails says so and opens nothing; someone already there by then is not added again', async () => {
+    const down = fakeActions({addPerson: () => Promise.reject(Error('not running'))});
+    const h = await listening({actions: down});
+    await introduceTurn(h, 'meet Lotte', 1, {name: 'Lotte'});
+    reply(h, 'f1', 'L, O, T, T, E. Shall I add her?');
+    await untilListening(h);
+    const failed = await introduceTurn(h, 'yes', 2, {name: 'Lotte', add: true});
+    assert.equal(failed.ok, false); assert.match(failed.error, /^Jibo could not add Lotte to his family just now \(not running\).*People page of BEacon/);
+    assert.equal(down.redirects.length, 0);
+    assert.ok(h.logs.some(e => e.kind === 'loop_add' && e.ok === false && e.error === 'not running'));
+    h.talk.close();
+    // BEacon took them but no new id was found: no second add, only "ask again" (D281).
+    const lost = fakeActions({addPerson: () => Promise.reject(Object.assign(Error('added, but not found in the Loop afterwards'), {added: true}))});
+    const k = await listening({actions: lost});
+    await introduceTurn(k, 'meet Lotte', 1, {name: 'Lotte'});
+    reply(k, 'f1', 'L, O, T, T, E. Shall I add her?');
+    await untilListening(k);
+    const half = await introduceTurn(k, 'yes', 2, {name: 'Lotte', add: true});
+    assert.deepEqual(half, {ok: false, added: true, error: 'Lotte was added to Jibo\'s family, but the introductions could not start: ask to meet Lotte again'});
+    assert.ok(k.logs.some(e => e.kind === 'loop_add' && e.ok === false && e.added === true));
+    k.talk.close();
+    // Added, then Introductions never opens: the model hears the person was added (D281).
+    const stuck = fakeActions({redirect: () => {}});
+    const m = await listening({actions: stuck, config: {actionTimeoutMs: 50}});
+    await introduceTurn(m, 'meet Lotte', 1, {name: 'Lotte'});
+    reply(m, 'f1', 'L, O, T, T, E. Shall I add her?');
+    await untilListening(m);
+    const unopened = await introduceTurn(m, 'yes', 2, {name: 'Lotte', add: true});
+    assert.equal(unopened.added, true); assert.match(unopened.note, /^Lotte was added to Jibo's family; ask to meet them again/);
+    m.talk.close();
+    // Lotte is in the Loop by the time of the yes: Introductions opens for her, nothing is added.
+    let loop = [{_id: 'p-sam', data: {firstName: 'Sam'}}];
+    const calls = [];
+    const later = fakeActions({readLoop: () => Promise.resolve(loop), addPerson: name => { calls.push(name); return Promise.resolve('x'); }});
+    const g = await listening({actions: later});
+    await introduceTurn(g, 'meet Lotte', 1, {name: 'Lotte'});
+    reply(g, 'f1', 'L, O, T, T, E. Shall I add her?');
+    await untilListening(g);
+    loop = loop.concat([{_id: 'p-lotte', data: {firstName: 'Lotte'}}]);
+    await youSay(g, 'yes');
+    callReply(g, 'i2', '', [['introduce', {name: 'Lotte', add: true}]]);
+    await until(() => later.redirects.length === 1);
+    assert.equal(later.redirects[0][1].nlu.entities.loopMemberReferent, 'p-lotte');
+    assert.deepEqual(calls, []);
+    g.talk.close();
 });
 
 test('cancel_timer / cancel_alarm: nothing set in the clock\'s record means no handover; the model says so', async () => {

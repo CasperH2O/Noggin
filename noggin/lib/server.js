@@ -12,7 +12,7 @@ const fs = require('fs'), path = require('path');
 const settings = require('./settings'), realtime = require('./realtime-session'), apps = require('./apps');
 const openai = require('./openai'), ConversationLog = require('./conversation-log'), describe = require('./describe');
 const models = require('./models'), memory = require('./memory'), usage = require('./usage'), stats = require('./stats'), strings = require('./text'), voice = require('./voice');
-const requestJson = require('./http').requestJson, withTimeout = require('./timing').withTimeout;
+const beaconApi = require('./beacon'), withTimeout = require('./timing').withTimeout;
 
 const BODY_MAX = 128 * 1024;
 const IMPORT_BODY_MAX = 512 * 1024;   // a memory export is far smaller; the room is for files edited by hand (D156)
@@ -21,10 +21,6 @@ const MODELS_KEEP_MS = 6 * 3600000, MODELS_REFRESH_MS = 60000;
 const MAX_CONNECTIONS = 16;
 // The persona size the page recommends: the instructions sent at every conversation start.
 const BUDGET = 6700;   // D276
-// BEacon runs in the same Be process; its list of custom skills carries each README (D33).
-const BEACON_PORT = 8123;
-const BEACON_TIMEOUT_MS = 4000;
-const BEACON_MAX = 4 * 1024 * 1024;
 // "Describe with AI" (D41): BEacon's list plus this stays inside REQUEST_TIMEOUT_MS.
 const DESCRIBE_TIMEOUT_MS = 10000;
 const STATIC = {
@@ -104,7 +100,8 @@ function create(options) {
     // clock.localTime with Jibo's home timezone).
     const local = options.local || strings.systemTime;
     const http = options.http || require('http');
-    const beacon = Object.assign({host: '127.0.0.1', port: Number(process.env.BEACON_PORT) || BEACON_PORT, timeoutMs: BEACON_TIMEOUT_MS}, options.beacon);
+    // BEacon runs in the same Be process; its list of custom skills carries each README (D33).
+    const beacon = Object.assign({host: '127.0.0.1', port: Number(process.env.BEACON_PORT) || beaconApi.PORT, timeoutMs: beaconApi.TIMEOUT_MS}, options.beacon);
     // binding: a server still binding its port; close() makes it let go once bound.
     let server = null, binding = null, inventory = null;
     const sockets = new Set(), fetches = new Set();
@@ -216,18 +213,9 @@ function create(options) {
     function fromBeacon(pathname) {
         let abort = null;
         const untrack = () => { if (abort) fetches.delete(abort); };
-        return requestJson({target: {protocol: 'http:', hostname: beacon.host, port: beacon.port, path: pathname}, transport: http,
-            timeoutMs: beacon.timeoutMs, timeoutMessage: 'no answer in ' + beacon.timeoutMs / 1000 + ' s', maxBytes: BEACON_MAX,
+        return beaconApi.json({path: pathname, host: beacon.host, port: beacon.port, timeoutMs: beacon.timeoutMs, transport: http,
             track: cancel => { abort = cancel; fetches.add(cancel); }})
-            .then(r => {
-                untrack();
-                if (r.status !== 200) throw Error('status ' + r.status);
-                if (r.json === null) throw Error('not JSON');
-                return r.json;
-            }, error => {
-                untrack();
-                throw error.code === 'ECONNREFUSED' ? Error('not running') : error;
-            });
+            .then(answer => { untrack(); return answer; }, error => { untrack(); throw error; });
     }
 
     // BEacon's list of installed custom skills; requests during a fetch share it.

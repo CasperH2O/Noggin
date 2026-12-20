@@ -65,6 +65,24 @@ function pickLooper(loop, name) {
     if (found.length === 1) return {id: found[0].id, name: shown(found)[0]};
     return found.length ? {several: shown(found)} : {none: shown(people)};
 }
+// A first name to add to the Loop (D278) as it will be written: letters (accents too, not × or ÷),
+// parts joined by one space, "-" or "'" and each ending in a letter, at most NAME_MAX characters,
+// starting with a capital, as does a part after "-" ("anne-marie" -> "Anne-Marie"); later words keep
+// their case ("Lotte de Vries"). '' when it is not a usable name.
+const NAME_MAX = 32;
+const LETTERS = 'A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f';
+const NAME = new RegExp('^[' + LETTERS + ']+(?:[ \'-][' + LETTERS + ']+)*$');
+function addableName(text) {
+    const s = String(text || '').replace(/[\u2019]/g, '\'').replace(/\s+/g, ' ').trim().replace(/[.!?,]+$/, '').trim();
+    if (!s || s.length > NAME_MAX || !NAME.test(s)) return '';
+    return s.replace(/(^|-)([a-z\u00e0-\u00f6\u00f8-\u024f])/g, (all, before, letter) => before + letter.toUpperCase());
+}
+// The name letter by letter, as Jibo spells it back before adding (D278): "Lotte" -> "L, O, T, T, E";
+// a space is said too, so "Anne Marie" and "Annemarie" sound different (D281).
+const SIGNS = {' ': 'space', '-': 'dash', '\'': 'apostrophe'};
+function spelled(name) {
+    return String(name || '').split('').map(c => SIGNS[c] || c.toUpperCase()).join(', ');
+}
 // Jibo's skills for use_skill: each speaks, ends by itself within a minute or two, and Noggin
 // comes back afterwards.
 const SKILLS = {
@@ -222,4 +240,4 @@ function suggestions(inventory, config) {
 
 module.exports = {CLOCK, NIMBUS, IDLE, APPS, SKILLS, GAMES, INTRODUCTIONS, PARTS, APP_NAME, APP_PACKAGE, MAX_APPS, NOTE_MAX,
     launch, appEntry, cleanNote, cutNote, extras, all, notes, optionsOf, openOptions, spokenName, readmeNote, suggestions,
-    introductions, pickLooper};
+    introductions, pickLooper, looseName, addableName, spelled};

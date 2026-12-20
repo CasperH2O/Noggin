@@ -38,7 +38,7 @@ const QUIET_WARM_MS = 180000;  // warm the classifier again when speech starts a
 class Conversation {
     // deps: {jibo, config, instructions, sessionNote (first item of every session, D181), persona: {edited, chars, note_chars, facts, memory} (for the log),
     //        connect(), mic, classify(personSaid, jiboSays), log, now(),
-    //        actions: {redirect(pkg, options), cloud(phrase), handover(state), handoverFailed(), readClock(), setVolume(args), installed(pkg), localTime(), facts()} or null,
+    //        actions: {redirect(pkg, options), cloud(phrase), handover(state), handoverFailed(), readClock(), readLoop(), addPerson(name, loop), setVolume(args), installed(pkg), localTime(), facts()} or null,
     //        resume: {pairs, tool, args, said} when coming back after a handover,
     //        heyJibo: {heardAt} when "Hey Jibo" opened Noggin (lib/hey-jibo.js), face: {seenAt, id, person, distance, seenMs} when a face did (lib/face-open.js),
     //        openedAt: when the skill's open() began (Date.now()), startup: facts for the startup log,
@@ -95,6 +95,7 @@ class Conversation {
 
         // Tools and handovers (conversation-tools.js).
         this.dancing = false; this.danceOrient = null; this.recentDances = []; this.danceCount = 0; this.announcedAt = -Infinity; this.handover = null; this.handoverTimer = null;
+        this.introduceOffer = null;   // introduce's offer to add someone to Jibo's family (D279)
 
         // Touch and sight (conversation-senses.js). seenKey stays undefined until the first look.
         this.touches = null; this.touchesDue = false; this.notes = null; this.pendingPet = null; this.petting = null; this.petEndedAt = null;

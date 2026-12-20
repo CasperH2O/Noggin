@@ -206,17 +206,16 @@ const methods = {
         }
         if (run === 'volume') return Promise.resolve(acts.setVolume ? acts.setVolume(args || {}) : {ok: false, error: 'Jibo cannot change his volume right now'});
         if (run === 'learn') {
-            // The person from the Loop, so Introductions does not ask again (D274). No name, or a Loop
-            // that cannot be read: Introductions asks, or shows the Loop to tap.
-            const name = args && args.name, part = args && args.part, asked = {name: name, part: part};
-            if (!name) return Promise.resolve({handover: actions.learnPerson(null, part, asked)});
-            return Promise.resolve().then(() => acts.readLoop ? acts.readLoop() : null).catch(() => null).then(loop => {
-                if (!loop) return {handover: actions.learnPerson(null, part, asked)};
-                const found = apps.pickLooper(loop, name);
-                if (found.id) return {handover: actions.learnPerson(found.id, part, {name: found.name, part: part})};
-                if (found.several) return {ok: false, error: 'more than one person in Jibo\'s Loop is called that (' + found.several.join(', ') + '): ask which one'};
-                return {ok: false, error: name + ' is not in Jibo\'s Loop' + (found.none.length ? ' (the Loop: ' + found.none.join(', ') + ')' : '') +
-                    '. If they meant someone in the Loop, ask who. Jibo cannot add people himself: a grown-up adds them on the People page of BEacon, then Jibo can learn them.'};
+            // The person from the Loop, so Introductions does not ask again (D274); someone not in it
+            // is offered, then added through BEacon (D278, D279). No name, or a Loop that cannot be
+            // read: Introductions asks, or shows the Loop to tap.
+            const learn = args || {};
+            return Promise.resolve().then(() => learn.name && acts.readLoop ? acts.readLoop() : null).catch(() => null).then(loop => {
+                const step = actions.introduceStep(learn, loop, this.introduceOffer, turn ? turn.n : 0);
+                this.introduceOffer = step.offer;
+                if (step.handover) return {handover: step.handover};
+                if (step.result) return step.result;
+                return this.addPerson(step.add, step.part, loop);
             });
         }
         if (run === 'clock' || run === 'cancel') {
@@ -231,6 +230,19 @@ const methods = {
             });
         }
         return Promise.resolve({ok: false, error: 'unknown action'});
+    },
+    // Adds `name` to Jibo's family through BEacon, then hands over to Introductions for them (D278).
+    addPerson(name, part, loop) {
+        const acts = this.acts, started = this.now();
+        if (!acts.addPerson) return Promise.resolve(actions.notAdded(name, 'not available'));
+        return Promise.resolve().then(() => acts.addPerson(name, loop)).then(id => {
+            this.log.write({kind: 'loop_add', ok: true, name: name, ms: this.now() - started});
+            return {handover: actions.addedPerson(id, name, part)};
+        }, error => {
+            const reason = String(error && error.message || error).slice(0, 100);
+            this.log.write({kind: 'loop_add', ok: false, name: name, added: error && error.added || undefined, error: reason, ms: this.now() - started});
+            return error && error.added ? actions.addedNotOpened(name) : actions.notAdded(name, reason);
+        });
     },
     // Tool results back to the model, then its follow-up reply (unless the rounds ran out).
     answer(turn, outputs, round) {
@@ -271,6 +283,8 @@ const methods = {
             if (cloud && !this.hotword) this.hotwordOff();
             this.log.write({kind: 'tool_result', turn: turn.n, name: call.name, ok: false, error: error});
             const result = {ok: false, error: error};
+            // Added first (D278): the person is in the Loop now, only the introductions did not start.
+            if (plan.args && plan.args.added) { result.added = true; result.note = plan.args.name + ' was added to Jibo\'s family; ask to meet them again to start the introductions'; }
             // The clock did not show the time: the model can still say it.
             if (call.name === 'get_time') {
                 const at = clock.describeTime(acts.localTime ? acts.localTime() : new Date(this.now()));

@@ -42,7 +42,8 @@ On the robot: BEacon, Store, Upload ZIP, and choose `Noggin.zip` from a release.
   are in `lib/lines.js` in all three languages. The end of each conversation log counts the lines
   said in each language, for the Usage tab.
 - **Tools** (`noggin/lib/actions.js`). The model may call tools. Some run inside Noggin (facts,
-  dance, volume, reading the clock); others hand over to one of Jibo's skills (the clock, photos,
+  dance, volume, reading the clock, finding or adding a person in Jibo's family list in
+  `noggin/lib/loop.js`); others hand over to one of Jibo's skills (the clock, photos,
   apps) or ask Jibo's cloud a fixed phrase. When that skill is done, Noggin opens again and carries
   on (`noggin/lib/comeback.js`). Music, the radio, going to sleep and looking away (his idle skill)
   end the conversation instead.
@@ -163,7 +164,7 @@ list is left out without a message, and the conversation goes on without it.
 | `background` | `noggin/background.js`: the settings page, the memory recap, the budget check, and "Hey Jibo" or a face opening Noggin |
 | `microphone` | `jibo.jetstream.setHotwordMode` while Noggin has the microphone; the page's `getUserMedia({audio})` in the simulator. Works only while Noggin's own screen is open |
 | `run-programs` | the `arecord` child process that captures the microphone on the robot (`noggin/lib/mic.js`): an ALSA failure in its own process cannot take Be, and with it Jibo's face and body, down. The page's capture (`micSource` `webaudio`, microphone only) is the simulator's path |
-| `jibo-apis` | the settings page asks BEacon on `127.0.0.1` for the installed skills (`noggin/lib/server.js`) |
+| `jibo-apis` | BEacon on `127.0.0.1` (`noggin/lib/beacon.js`): the settings page asks it for the installed skills (`noggin/lib/server.js`), and after a spoken yes Noggin adds a person to Jibo's family list (`POST /api/people`, `noggin/lib/loop.js`) |
 | `read-kb` | the clock's timer record (`/jibo/clock/alarm_timer`) and Jibo's family list, for names (`noggin/lib/clock.js`, `noggin/lib/presence.js`); once, an earlier version's data folder (`noggin/lib/migrate.js`) |
 
 Not needed, so not declared: `camera`, `local-network`, `edit-kb`, `read-jibo-files`,
@@ -265,6 +266,7 @@ The tests and tools run on a current Node.
 | **Tools and coming back** | |
 | `noggin/lib/actions.js` | the tools the model may call and how each one is planned |
 | `noggin/lib/apps.js` | the skills, apps and games the tools open, the extra apps of `openApps`, and suggestions from BEacon |
+| `noggin/lib/loop.js`, `beacon.js` | Jibo's family list for the introductions: read from his knowledge base, a new person added through BEacon |
 | `noggin/lib/clock.js` | Jibo's local time, how a time is said, and the clock's timer and alarm |
 | `noggin/lib/comeback.js`, `cloud-turn.js` | coming back to Noggin after another skill or Jibo's cloud answered |
 | `noggin/lib/orient-hj.js` | keeps Jibo from turning toward a "Hey Jibo" while a dance plays or the cloud's pretend turn is asked |

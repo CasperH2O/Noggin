@@ -11,6 +11,7 @@ const actions = require(path.join(source, 'noggin/lib/actions.js'));
 const jiboApps = require(path.join(source, 'noggin/lib/apps.js'));
 const jiboClock = require(path.join(source, 'noggin/lib/clock.js'));
 const comeback = require(path.join(source, 'noggin/lib/comeback.js'));
+const jiboLoop = require(path.join(source, 'noggin/lib/loop.js'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // cloud-turn holds turning to "Hey Jibo" on a global shared by every test: none may leave a hold for the next.
@@ -148,16 +149,18 @@ const LOOP = [
 test('introduce: its own tool under the Open apps switch; a local step first, then Introductions', () => {
     const tool = actions.tools({}).find(t => t.name === 'introduce');
     assert.ok(tool, 'offered by default');
-    assert.match(tool.description, /his Loop/); assert.match(tool.description, /add someone to the Loop: the result says/);
-    assert.deepEqual(Object.keys(tool.parameters.properties), ['name', 'part']);
+    assert.match(tool.description, /his Loop/); assert.match(tool.description, /add someone to the Loop: the result says when a person is not in the Loop yet, and how to add them/);
+    assert.deepEqual(Object.keys(tool.parameters.properties), ['name', 'part', 'add']);
     assert.deepEqual(tool.parameters.properties.part.enum, ['all', 'face', 'voice', 'name']);
     assert.equal(actions.voiceOf('introduce'), 'skill');
     assert.deepEqual(actions.LOCAL.open_app.tools, ['open_app', 'introduce']);
     const noApps = {localSkills: Object.keys(actions.LOCAL).filter(n => n !== 'open_app')};
     assert.ok(!actions.isOffered(noApps, 'introduce'));
     assert.match(actions.plan('introduce', '{"name":"Sam"}', noApps).error, /not switched on/);
-    assert.deepEqual(actions.plan('introduce', '{"name":" Sam\\n","part":"face"}', {}), {kind: 'local', run: 'learn', args: {name: 'Sam', part: 'face'}});
-    assert.deepEqual(actions.plan('introduce', '{"part":"ears"}', {}), {kind: 'local', run: 'learn', args: {name: undefined, part: undefined}});
+    assert.deepEqual(actions.plan('introduce', '{"name":" Sam\\n","part":"face"}', {}), {kind: 'local', run: 'learn', args: {name: 'Sam', part: 'face', add: undefined}});
+    assert.equal(actions.plan('introduce', '{"name":"Lotte","add":true}', {}).args.add, true);
+    assert.equal(actions.plan('introduce', '{"name":"Lotte","add":"yes"}', {}).args.add, undefined, 'only a real true adds');
+    assert.deepEqual(actions.plan('introduce', '{"part":"ears"}', {}), {kind: 'local', run: 'learn', args: {name: undefined, part: undefined, add: undefined}});
     assert.ok(!Object.keys(jiboApps.all({})).includes('meet someone new'), 'no longer an app of open_app');
 });
 
@@ -184,13 +187,117 @@ test('pickLooper: first name or nickname, case and accents ignored; never Jibo; 
     assert.deepEqual(jiboApps.pickLooper([{data: {firstName: 'Sam'}}], 'Sam'), {none: []}, 'a row without an id is left out');
 });
 
-test('readLoop: the Loop\'s nodes, or null when the knowledge base cannot be read in time; nothing is written', async () => {
-    assert.deepEqual(await actions.readLoop({kb: {onInit: () => Promise.resolve(), loop: {loadLoop: () => Promise.resolve(LOOP)}}}), LOOP);
-    assert.equal(await actions.readLoop({}), null);
-    assert.equal(await actions.readLoop({kb: {loop: {loadLoop: () => Promise.reject(Error('@be/noggin needs the read-kb permission to do this'))}}}), null);
-    assert.equal(await actions.readLoop({kb: {loop: {loadLoop: () => { throw Error('x'); }}}}), null);
-    assert.equal(await actions.readLoop({kb: {loop: {loadLoop: () => Promise.resolve({})}}}), null);
-    assert.equal(await actions.readLoop({kb: {loop: {loadLoop: () => new Promise(() => {})}}}, 20), null, 'a read that never ends');
+test('loop.read: the Loop\'s nodes, or null when the knowledge base cannot be read in time; nothing is written', async () => {
+    assert.deepEqual(await jiboLoop.read({kb: {onInit: () => Promise.resolve(), loop: {loadLoop: () => Promise.resolve(LOOP)}}}), LOOP);
+    assert.equal(await jiboLoop.read({}), null);
+    assert.equal(await jiboLoop.read({kb: {loop: {loadLoop: () => Promise.reject(Error('@be/noggin needs the read-kb permission to do this'))}}}), null);
+    assert.equal(await jiboLoop.read({kb: {loop: {loadLoop: () => { throw Error('x'); }}}}), null);
+    assert.equal(await jiboLoop.read({kb: {loop: {loadLoop: () => Promise.resolve({})}}}), null);
+    assert.equal(await jiboLoop.read({kb: {loop: {loadLoop: () => new Promise(() => {})}}}, 20), null, 'a read that never ends');
+});
+
+test('addableName and spelled: a first name as Jibo writes it, and letter by letter (D278)', () => {
+    assert.equal(jiboApps.addableName('lotte'), 'Lotte');
+    assert.equal(jiboApps.addableName(' anne-marie. '), 'Anne-Marie');
+    assert.equal(jiboApps.addableName('lotte de Vries'), 'Lotte de Vries', 'later words keep their case');
+    assert.equal(jiboApps.addableName('O\u2019Brien'), "O'Brien");
+    assert.equal(jiboApps.addableName('zoë'), 'Zoë');
+    assert.equal(jiboApps.addableName('Sam!'), 'Sam'); assert.equal(jiboApps.addableName('sam\nLee'), 'Sam Lee');
+    for (const bad of ['', '  ', '.', 'R2D2', 'S@m', '-Sam', '<b>', 'x'.repeat(33), 'Sam.Lee', 'Lo\u00d7tte', 'Lo\u00f7tte', 'Anne -', 'Anne-', 'Anne--Marie', "Sam''"]) assert.equal(jiboApps.addableName(bad), '', JSON.stringify(bad));
+    assert.equal(jiboApps.addableName('x'.repeat(32)).length, 32);
+    assert.equal(jiboApps.spelled('Lotte'), 'L, O, T, T, E');
+    assert.equal(jiboApps.spelled("Anne-Marie O'B"), 'A, N, N, E, dash, M, A, R, I, E, space, O, apostrophe, B');
+    assert.notEqual(jiboApps.spelled('Anne Marie'), jiboApps.spelled('Annemarie'), 'a space is said (D281)');
+});
+
+test('introduceStep: someone not in the Loop is offered, and added only for the offered name in a later turn (D278, D279)', () => {
+    const loop = [{_id: 'jibo', isJibo: true, data: {}}, {_id: 'p-sam', data: {firstName: 'Sam'}}];
+    // In the Loop: Introductions for them; any offer ends.
+    const sam = actions.introduceStep({name: 'sam'}, loop, {key: 'lotte', name: 'Lotte', turn: 1}, 2);
+    assert.equal(sam.handover.options.nlu.entities.loopMemberReferent, 'p-sam'); assert.equal(sam.offer, null);
+    // Not in it: the offer, spelled, and remembered with the turn.
+    const offer = actions.introduceStep({name: 'lotte'}, loop, null, 3);
+    assert.deepEqual(offer.offer, {key: 'lotte', name: 'Lotte', turn: 3});
+    assert.equal(offer.result.ok, true); assert.equal(offer.result.added, false);
+    assert.match(offer.result.next, /^Lotte is not in Jibo's family yet \(his family: Sam\)\. .*always spell the name back first.*"I'd write that L, O, T, T, E\. Shall I add Lotte to my family\?" Only when they say yes, call introduce again with add true/);
+    // add in the same turn as the offer, without an offer, or for another name: offered (again) instead.
+    for (const [args, held, turn] of [[{name: 'Lotte', add: true}, offer.offer, 3], [{name: 'Lotte', add: true}, null, 4], [{name: 'Lotta', add: true}, offer.offer, 4]]) {
+        const step = actions.introduceStep(args, loop, held, turn);
+        assert.ok(!step.add, JSON.stringify([args, held, turn]));
+        assert.equal(step.result.ok, false); assert.match(step.result.error, /^not added yet\. /);
+        assert.equal(step.offer.name, args.name); assert.equal(step.offer.turn, turn);
+    }
+    // The yes, a turn later, to the offered name (any case): add the offer's spelling.
+    assert.deepEqual(actions.introduceStep({name: 'LOTTE', add: true, part: 'face'}, loop, offer.offer, 4), {add: 'Lotte', part: 'face', offer: null});
+    // The offer holds for the next OFFER_TURNS turns only (D281).
+    assert.equal(actions.OFFER_TURNS, 2);
+    assert.equal(actions.introduceStep({name: 'Lotte', add: true}, loop, offer.offer, 5).add, 'Lotte');
+    const stale = actions.introduceStep({name: 'Lotte', add: true}, loop, offer.offer, 6);
+    assert.ok(!stale.add); assert.match(stale.result.error, /^not added yet\. /); assert.equal(stale.offer.turn, 6);
+    // Already in the Loop by then: Introductions, nothing added.
+    const now = loop.concat([{_id: 'p-lotte', data: {firstName: 'Lotte'}}]);
+    assert.equal(actions.introduceStep({name: 'Lotte', add: true}, now, offer.offer, 4).handover.options.nlu.entities.loopMemberReferent, 'p-lotte');
+    // Names that cannot be written, an unreadable Loop, several matches, no name: never added.
+    assert.match(actions.introduceStep({name: 'R2D2'}, loop, null, 1).result.error, /cannot be written as a first name/);
+    assert.match(actions.introduceStep({name: 'Lotte', add: true}, null, offer.offer, 4).result.error, /cannot read his family list/);
+    assert.equal(actions.introduceStep({name: 'Lotte'}, null, null, 4).handover.target, '@be/introductions');
+    assert.match(actions.introduceStep({name: 'Sam', add: true}, loop.concat([{_id: 'p-s2', data: {firstName: 'Sam'}}]), null, 2).result.error, /more than one/);
+    assert.match(actions.introduceStep({add: true}, loop, offer.offer, 4).result.error, /no name given/);
+    assert.equal(actions.introduceStep({}, loop, offer.offer, 4).handover.options.nlu.entities.loopMemberReferent, undefined);
+    // After an add, Introductions for the new id says so; a failure points to BEacon.
+    assert.deepEqual(actions.addedPerson('p-new', 'Lotte', undefined).args, {name: 'Lotte', part: undefined, added: true});
+    assert.deepEqual(actions.addedNotOpened('Lotte'), {ok: false, added: true, error: 'Lotte was added to Jibo\'s family, but the introductions could not start: ask to meet Lotte again'});
+    assert.match(actions.notAdded('Lotte', 'status 409').error, /^Jibo could not add Lotte to his family just now \(status 409\): .*People page of BEacon/);
+});
+
+// A stand-in for BEacon's People API: answers POST /api/people with `answer(body)`.
+async function fakeBeacon(answer) {
+    const http = require('http'), posted = [];
+    const server = http.createServer((req, res) => {
+        let data = '';
+        req.on('data', c => { data += c; });
+        req.on('end', () => {
+            posted.push({method: req.method, url: req.url, type: req.headers['content-type'], body: data ? JSON.parse(data) : null});
+            const out = answer(posted[posted.length - 1].body);
+            if (out === 'hang') return;
+            res.writeHead(out.status || 200, {'Content-Type': 'application/json'});
+            res.end(out.raw !== undefined ? out.raw : JSON.stringify(out.json));
+        });
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    return {port: server.address().port, posted, close: () => new Promise(r => { server.closeAllConnections(); server.close(r); })};
+}
+test('loop.add: POSTs the first name to BEacon and finds the new id; failures reject with a short reason (D278, D281)', async () => {
+    assert.equal(jiboLoop.ADD_MS, 10000);
+    const before = [{_id: 'p-sam', data: {firstName: 'Sam'}}];
+    const members = [{id: 'p-sam', firstName: 'Sam'}, {id: 'p-new', firstName: 'Lotte'}];
+    const ok = await fakeBeacon(() => ({json: {members}}));
+    assert.equal(await jiboLoop.add({}, 'Lotte', before, {port: ok.port}), 'p-new');
+    assert.deepEqual(ok.posted, [{method: 'POST', url: '/api/people', type: 'application/json', body: {firstName: 'Lotte'}}]);
+    await ok.close();
+    // BEacon's answer does not tell which one is new: the Loop as it is now.
+    const twice = await fakeBeacon(() => ({json: {members: members.concat([{id: 'p-old', firstName: 'Lotte'}])}}));
+    const jibo = {kb: {loop: {loadLoop: () => Promise.resolve(before.concat([{_id: 'p-kb', data: {firstName: 'Lotte'}}]))}}};
+    assert.equal(await jiboLoop.add(jibo, 'Lotte', before, {port: twice.port}), 'p-kb');
+    const lost = await jiboLoop.add({}, 'Lotte', before, {port: twice.port}).catch(error => error);
+    assert.match(lost.message, /added, but not found/); assert.equal(lost.added, true);
+    await twice.close();
+    const busy = await fakeBeacon(() => ({status: 409, json: {error: 'camera in use'}}));
+    await assert.rejects(jiboLoop.add({}, 'Lotte', before, {port: busy.port}), /^Error: status 409$/);
+    // BEacon saved them, then its answer failed: the Loop read decides (D281).
+    assert.equal(await jiboLoop.add(jibo, 'Lotte', before, {port: busy.port}), 'p-kb');
+    await busy.close();
+    const odd = await fakeBeacon(() => ({raw: 'not json'}));
+    await assert.rejects(jiboLoop.add({}, 'Lotte', before, {port: odd.port}), /not JSON/);
+    await odd.close();
+    const slow = await fakeBeacon(() => 'hang');
+    await assert.rejects(jiboLoop.add({}, 'Lotte', before, {port: slow.port, timeoutMs: 50}), /no answer in 0.05 s/);
+    assert.equal(await jiboLoop.add(jibo, 'Lotte', before, {port: slow.port, timeoutMs: 50}), 'p-kb', 'saved before a slow answer');
+    await slow.close();
+    let read = 0;
+    const counted = {kb: {loop: {loadLoop: () => { read++; return Promise.resolve(before); }}}};
+    await assert.rejects(jiboLoop.add(counted, 'Lotte', before, {port: slow.port}), /^Error: not running$/);
+    assert.equal(read, 0, 'nothing was sent, so no read');
 });
 
 test('set_volume: a level 1-10 or a step, through jibo.volume', () => {

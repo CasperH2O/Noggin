@@ -5,7 +5,7 @@
 // Each tool's details are at TOOLS; the skills and apps they open are in lib/apps.js.
 // Node 6 / Chrome 53: ES2015 only.
 'use strict';
-const strings = require('./text'), apps = require('./apps'), clock = require('./clock'), withTimeout = require('./timing').withTimeout;
+const strings = require('./text'), apps = require('./apps'), clock = require('./clock');
 const CLOCK = apps.CLOCK, NIMBUS = apps.NIMBUS, IDLE = apps.IDLE, SKILLS = apps.SKILLS, GAMES = apps.GAMES, launch = apps.launch;
 
 const MIN_TIMER_S = 6, MAX_TIMER_S = 24 * 3600;    // @be/clock refuses 5 s or less and more than 24 h
@@ -193,11 +193,12 @@ const TOOLS = [
     {name: 'introduce', voice: 'skill', ability: 'open your apps',
         description: 'Jibo learns to recognise someone from his family (his Loop): their name, voice and face, with Jibo\'s own introductions. ' +
             'Use it when a person asks Jibo to meet, get to know, learn or recognise them or someone from the family, or to learn their face, ' +
-            'voice or name again, or to add someone to the Loop: the result says when a person is not in the Loop yet. ' +
+            'voice or name again, or to add someone to the Loop: the result says when a person is not in the Loop yet, and how to add them. ' +
             'The introductions are in English. When they are done, the conversation continues.',
         parameters: {type: 'object', additionalProperties: false, properties: {
             name: {type: 'string', description: 'The first name of the person to learn, as said; leave it out when it was not said, and Jibo asks.'},
-            part: {type: 'string', enum: apps.PARTS, description: 'Only when the person asks for one thing: face, voice or name; else all.'}}}},
+            part: {type: 'string', enum: apps.PARTS, description: 'Only when the person asks for one thing: face, voice or name; else all.'},
+            add: {type: 'boolean', description: 'Only true after Jibo spelled the name back and the person said yes to adding them to his family.'}}}},
     // Idle's own states (D142): the same hand-off Jibo's "go to sleep" and "look away" commands make.
     {name: 'go_to_sleep', voice: 'leaves', ability: 'go to sleep',
         description: 'Puts Jibo to sleep, when the person asks him to go to sleep or to take a nap.',
@@ -320,6 +321,50 @@ function setAlarmOptions(at) {
 function learnPerson(id, part, args) {
     return handover('introduce', apps.INTRODUCTIONS, apps.introductions(id, part), args);
 }
+// What introduce does once the Loop was read (null: it could not be): {handover} | {result} for the
+// model | {add: name, part} for Noggin to add that person through BEacon; always with `offer`, the
+// conversation's offer to add someone from now on. Someone not in the Loop is offered first: Jibo
+// spells the name back and asks (D278). Adding needs that offer, for the same name, from one of the
+// person's previous OFFER_TURNS turns (D279, D281), so the model cannot add in the same reply that offers it.
+// offer: {key, name, turn} or null; turn: the person's turn number (lib/controller.js).
+function introduceStep(args, loop, offer, turn) {
+    const name = args.name, part = args.part, add = args.add === true;
+    if (!name && add) return {result: {ok: false, error: 'no name given: ask for the person\'s first name'}, offer: offer};
+    if (!name) return {handover: learnPerson(null, part, {part: part}), offer: null};
+    if (!loop && add) return {result: {ok: false, error: 'Jibo cannot read his family list just now, so he cannot add anyone: ' + LATER}, offer: offer};
+    if (!loop) return {handover: learnPerson(null, part, {name: name, part: part}), offer: null};
+    const found = apps.pickLooper(loop, name);
+    if (found.id) return {handover: learnPerson(found.id, part, {name: found.name, part: part}), offer: null};
+    if (found.several) return {result: {ok: false, error: 'more than one person in Jibo\'s family is called that (' + found.several.join(', ') + '): ask which one'}, offer: offer};
+    const written = apps.addableName(name), key = apps.looseName(written);
+    if (!written) return {result: {ok: false, error: name + ' is not in Jibo\'s family and cannot be written as a first name: ask for their first name'}, offer: offer};
+    if (add && offer && offer.key === key && turn > offer.turn && turn <= offer.turn + OFFER_TURNS) return {add: offer.name, part: part, offer: null};
+    return {result: offerToAdd(written, found.none, add), offer: {key: key, name: written, turn: turn}};
+}
+// An offer holds for the person's next OFFER_TURNS turns (one may be a carried turn), not for the
+// rest of the conversation: a later misheard turn cannot add someone they said no to (D281).
+const OFFER_TURNS = 2;
+const LATER = 'try again in a moment, or a grown-up adds them on the People page of BEacon';
+// The offer to add `name`, who is not in the Loop (`family`: the names that are): the model spells
+// the name back and asks. `tried`: the model already asked to add without an offer first.
+function offerToAdd(name, family, tried) {
+    const text = name + ' is not in Jibo\'s family yet' + (family.length ? ' (his family: ' + family.join(', ') + ')' : '') +
+        '. If they meant someone in his family, ask who. Otherwise always spell the name back first and then ask, in the person\'s language, ' +
+        'like: "I\'d write that ' + apps.spelled(name) + '. Shall I add ' + name + ' to my family?" Only when they say yes, call introduce ' +
+        'again with add true; if they spell it differently, call introduce with their spelling first.';
+    return tried ? {ok: false, error: 'not added yet. ' + text} : {ok: true, added: false, next: text};
+}
+// introduce after the person was added (D278); `error`: why adding failed.
+function addedPerson(id, name, part) {
+    return learnPerson(id, part, {name: name, part: part, added: true});
+}
+// BEacon took the person but their id could not be found: no second add, only the introductions again.
+function addedNotOpened(name) {
+    return {ok: false, added: true, error: name + ' was added to Jibo\'s family, but the introductions could not start: ask to meet ' + name + ' again'};
+}
+function notAdded(name, error) {
+    return {ok: false, error: 'Jibo could not add ' + name + ' to his family just now (' + String(error || 'no reason').slice(0, 80) + '): ' + LATER};
+}
 // check_clock's fallback: the clock answers out loud, so it comes back like a `skill` tool.
 function clockQuery() {
     return {kind: 'handover', target: CLOCK, options: launch('query', 'timer'), comeback: true, args: {}};
@@ -420,7 +465,8 @@ function plan(name, argsText, config) {
     if (name === 'look_away') return handover(name, IDLE, launch('turnAway', 'idle'));
     if (name === 'introduce') {
         const who = given(args, 'name') ? String(args.name).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 60) : '';
-        return {kind: 'local', run: 'learn', args: {name: who || undefined, part: apps.PARTS.indexOf(args.part) >= 0 ? args.part : undefined}};
+        return {kind: 'local', run: 'learn', args: {name: who || undefined, part: apps.PARTS.indexOf(args.part) >= 0 ? args.part : undefined,
+            add: args.add === true || undefined}};
     }
     if (name === 'open_app') {
         const list = apps.all(config), k = key(args.name);
@@ -442,15 +488,6 @@ function installed(resolve, pkg) {
     try { resolve(pkg); return true; } catch (_) { return false; }
 }
 
-// The Loop's people, for introduce (D274): the knowledge base's nodes, or null when they cannot
-// be read within `timeoutMs`. Only read, never changed.
-function readLoop(jibo, timeoutMs) {
-    const loop = jibo && jibo.kb && jibo.kb.loop;
-    if (!loop || typeof loop.loadLoop !== 'function') return Promise.resolve(null);
-    const read = Promise.resolve().then(() => jibo.kb.onInit ? jibo.kb.onInit() : null).then(() => loop.loadLoop()).then(nodes => Array.isArray(nodes) ? nodes : null);
-    return withTimeout(read, timeoutMs || 2000, () => null).catch(() => null);
-}
-
 // set_volume, through the runtime's own volume control (the click, no screen): {level} or {change}.
 function setVolume(jibo, args) {
     const volume = jibo && jibo.volume;
@@ -464,4 +501,4 @@ function setVolume(jibo, args) {
 }
 
 module.exports = {RADIO, CLOUD, LOCAL, VOICES, TOOLS, voiceOf, cloudSkills, localSkills, upgradeLocal, offered, isOffered, rules, tools,
-    plan, clockQuery, clockCancel, learnPerson, installed, readLoop, setVolume, claimed};
+    plan, clockQuery, clockCancel, learnPerson, introduceStep, addedPerson, addedNotOpened, notAdded, OFFER_TURNS, installed, setVolume, claimed};
